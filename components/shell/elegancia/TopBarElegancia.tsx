@@ -16,6 +16,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { useActiveOrg, useUser } from "@/hooks/auth/AuthProvider";
 
 import { useAgentInbox } from "@/hooks/ai/useAgentInbox";
+import { useSonsDaCentral } from "@/hooks/notifications/useSonsDaCentral";
 import { useOrganizationTransition } from "../OrganizationTransitionProvider";
 import { UserMenu } from "../UserMenu";
 import { BuscadorGlobal, abrirBuscador } from "./BuscadorGlobal";
@@ -26,6 +27,10 @@ import { Icono } from "./Iconos";
 /** Avisos (Central de avisos): siempre visible, con punto rojo cuando hay pendientes. */
 function Avisos() {
   const { data } = useAgentInbox("open");
+  // El sonido de la organización al entrar un aviso nuevo (la etapa que avisa =
+  // el cha-ching de la venta, y el pedido de persona). La campana original
+  // (AlertsBell) lo hace; esta barra la reemplaza, así que lo llama ella.
+  useSonsDaCentral(data?.items);
   const n = data?.open_count ?? 0;
   return (
     <Link className="eleg-cb" href="/app/ai/inbox" aria-label={n > 0 ? `Avisos — ${n} abiertos` : "Avisos"}>
