@@ -32,7 +32,7 @@ export default async function FinanzasPage() {
     gastoDeFacebook(admin, org.orgId, meses),
     supabase
       .from("crm_leads")
-      .select("value_cents, currency, closed_at")
+      .select("value_cents, currency, closed_at, tags, title, contact_id")
       .eq("organization_id", org.orgId)
       .eq("status", "won")
       .gte("closed_at", `${meses[0]}-01T00:00:00Z`)
@@ -40,17 +40,49 @@ export default async function FinanzasPage() {
   ]);
 
   // Todo en dólares (Payphone): lo anotado en otra moneda se convierte.
+  // 6-dic-2026: la venta adicional (negocio «Adicional · …», etiqueta adicional) se cuenta aparte de la principal.
+  type Venta = {
+    value_cents: number | null;
+    currency: string | null;
+    closed_at: string | null;
+    tags: string[] | null;
+    title: string | null;
+    contact_id: string | null;
+  };
+  const filas = (ventas ?? []) as Venta[];
+  const esAdicional = (v: Venta) => (v.tags ?? []).includes("adicional") || (v.title ?? "").startsWith("Adicional ·");
   const vendidoUsd = new Map(meses.map((m) => [m, 0]));
-  for (const v of (ventas ?? []) as Array<{ value_cents: number | null; currency: string | null; closed_at: string | null }>) {
+  const adicionalUsd = new Map(meses.map((m) => [m, 0]));
+  for (const v of filas) {
     const m = (v.closed_at ?? "").slice(0, 7);
     if (!vendidoUsd.has(m)) continue;
-    vendidoUsd.set(m, (vendidoUsd.get(m) ?? 0) + aDolares(v.value_cents, v.currency));
+    const usd = aDolares(v.value_cents, v.currency);
+    vendidoUsd.set(m, (vendidoUsd.get(m) ?? 0) + usd);
+    if (esAdicional(v)) adicionalUsd.set(m, (adicionalUsd.get(m) ?? 0) + usd);
+  }
+  // Ventas adicionales de estos meses, con lo que lleva pagado cada clienta en total (principal + adicionales).
+  const adicionales = filas.filter(esAdicional).sort((a, b) => (b.closed_at ?? "").localeCompare(a.closed_at ?? ""));
+  const contactos = [...new Set(adicionales.map((v) => v.contact_id).filter((c): c is string => !!c))];
+  const totalPorClienta = new Map<string, number>();
+  if (contactos.length) {
+    const { data: todas } = await supabase
+      .from("crm_leads")
+      .select("value_cents, currency, contact_id")
+      .eq("organization_id", org.orgId)
+      .eq("status", "won")
+      .in("contact_id", contactos)
+      .limit(5000);
+    for (const v of (todas ?? []) as Array<{ value_cents: number | null; currency: string | null; contact_id: string | null }>) {
+      if (!v.contact_id) continue;
+      totalPorClienta.set(v.contact_id, (totalPorClienta.get(v.contact_id) ?? 0) + aDolares(v.value_cents, v.currency));
+    }
   }
 
   const mesActual = meses[meses.length - 1]!;
   const fbMes = fb.estado === "ok" ? (fb.meses.find((x) => x.mes === mesActual)?.centavos ?? 0) : 0;
   const iaMes = ia.find((x) => x.mes === mesActual);
   const vendidoMes = vendidoUsd.get(mesActual) ?? 0;
+  const adicionalMes = adicionalUsd.get(mesActual) ?? 0;
   const queda = vendidoMes - fbMes - (iaMes?.centavos ?? 0);
 
   return (
@@ -67,7 +99,9 @@ export default async function FinanzasPage() {
         <Card className="p-5">
           <div className="text-sm text-text-muted">Vendido este mes</div>
           <div className="mt-2 text-4xl font-semibold tracking-tight">{dinero(vendidoMes)}</div>
-          <div className="mt-2 text-xs text-text-muted">Pedidos marcados como pagados (venta cerrada).</div>
+          <div className="mt-2 text-xs text-text-muted">
+            Principal {dinero(vendidoMes - adicionalMes, "USD", 2)} · Adicionales {dinero(adicionalMes, "USD", 2)}
+          </div>
         </Card>
         <Card className="p-5">
           <div className="text-sm text-text-muted">Gastado este mes</div>
@@ -116,12 +150,47 @@ export default async function FinanzasPage() {
       </div>
 
       <Card className="p-5">
+        <h2 className="mb-1 text-[15px] font-semibold">Ventas adicionales</h2>
+        <p className="mb-4 text-xs text-text-muted">
+          Lo que pagaron de más clientas que ya tenían su invitación (enlaces por familia, cambios con costo, video…). Se
+          registran solas al confirmarse el pago y también le llegan a Meta como compra.
+        </p>
+        {adicionales.length === 0 ? (
+          <p className="text-sm text-text-muted">Todavía no hay ventas adicionales en estos meses.</p>
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-[11px] uppercase tracking-wider text-text-subtle">
+                <th className="py-2 font-semibold">Fecha</th>
+                <th className="py-2 font-semibold">Clienta y adicional</th>
+                <th className="py-2 text-right font-semibold">Adicional</th>
+                <th className="py-2 text-right font-semibold">Total clienta</th>
+              </tr>
+            </thead>
+            <tbody>
+              {adicionales.map((v, i) => (
+                <tr key={`${v.contact_id}-${v.closed_at}-${i}`} className="border-t border-border">
+                  <td className="py-2.5 whitespace-nowrap">{(v.closed_at ?? "").slice(0, 10).split("-").reverse().join("/")}</td>
+                  <td className="py-2.5">{(v.title ?? "").replace(/^Adicional ·\s*/, "")}</td>
+                  <td className="py-2.5 text-right font-semibold">{dinero(aDolares(v.value_cents, v.currency), "USD", 2)}</td>
+                  <td className="py-2.5 text-right">
+                    {v.contact_id ? dinero(totalPorClienta.get(v.contact_id) ?? 0, "USD", 2) : "—"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+
+      <Card className="p-5">
         <h2 className="mb-4 text-[15px] font-semibold">Mes a mes</h2>
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-[11px] uppercase tracking-wider text-text-subtle">
               <th className="py-2 font-semibold">Mes</th>
               <th className="py-2 text-right font-semibold">Vendido</th>
+              <th className="py-2 text-right font-semibold">Adicionales</th>
               <th className="py-2 text-right font-semibold">Facebook</th>
               <th className="py-2 text-right font-semibold">IA</th>
               <th className="py-2 text-right font-semibold">Queda</th>
@@ -137,6 +206,7 @@ export default async function FinanzasPage() {
                 <tr key={m} className="border-t border-border">
                   <td className="py-2.5 capitalize">{nombreDelMes(m)}</td>
                   <td className="py-2.5 text-right font-semibold">{dinero(v)}</td>
+                  <td className="py-2.5 text-right">{dinero(adicionalUsd.get(m) ?? 0, "USD", 2)}</td>
                   <td className="py-2.5 text-right">{fb.estado === "ok" ? dinero(f, fb.moneda, 2) : "—"}</td>
                   <td className="py-2.5 text-right">{dinero(a, "USD", 2)}</td>
                   <td className={`py-2.5 text-right font-semibold ${q >= 0 ? "text-[var(--color-success)]" : "text-error"}`}>{dinero(q, "USD", 2)}</td>
