@@ -57,6 +57,7 @@ import type { ConversationWithContact } from "@/hooks/inbox/useConversationsReal
 import { rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-contato";
 import { phoneForDisplay } from "@/lib/channels/phone-variants";
 import { paisDelTelefono } from "@/lib/elegancia/pais-del-telefono";
+import { iaDeLaOrganizacion } from "@/lib/elegancia/ia-de-la-organizacion";
 import { useEnderecoDaResposta } from "@/hooks/inbox/useEnderecoDaResposta";
 import { rotuloDoCanalDaConversa } from "@/lib/channels/estado";
 
@@ -184,6 +185,7 @@ export function ConversationHeader({
   const rotuloCanal = rotuloDoCanalDaConversa(conversation.channel_sessions, t);
   const phone = c?.phone_number ? phoneForDisplay(c.phone_number) : null;
   const pais = paisDelTelefono(c?.phone_number);
+  const nombreDeLaIa = iaDeLaOrganizacion(activeOrg?.orgId);
   const status = conversation.status;
   const isMineAssigned = conversation.assigned_to_user_id === user.id;
   const isOpen = status === "open" || conversation.assigned_to_user_id == null;
@@ -437,6 +439,25 @@ export function ConversationHeader({
         <div className="mt-1 flex items-center gap-2" data-testid="comando-da-conversa">
           {comando.quem === "humano" ? (
             <OwnerBadge ownerKind="user" ownerName={comando.nome ?? t("Atendente")} />
+          ) : nombreDeLaIa ? (
+            // Elegancia (pedido de Jay, 8-dic-2026): en Invitaciones de Amor,
+            // donde decía «Sin responsable» o «Automático» sale «Vale» con su
+            // círculo «IA». Si alguien toca «Asumir», sale esa persona (arriba).
+            <div
+              className="flex items-center gap-1.5"
+              data-testid="ia-de-la-organizacion"
+              title={`${nombreDeLaIa} (IA) atiende este chat`}
+              aria-label={`${nombreDeLaIa}, IA`}
+            >
+              <span
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[9px] font-bold tracking-tight text-white shadow-sm ring-1 ring-white/20"
+                style={{ background: "linear-gradient(135deg, #a78bfa, #d946ef)" }}
+                aria-hidden
+              >
+                IA
+              </span>
+              <span className="text-xs font-semibold text-foreground">{nombreDeLaIa}</span>
+            </div>
           ) : comando.quem === "automatico" ? (
             <OwnerBadge ownerKind="ai" ownerName={t("Automático")} />
           ) : (
