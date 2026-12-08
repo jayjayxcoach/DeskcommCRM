@@ -604,7 +604,10 @@ export function InboxFilters({
     const validas = value.etapas.filter((id) => existentes.has(id));
     return validas.length > 0 ? new Set(validas) : null;
   })();
-  const nombresDeEtapas = etapasVisibles
+  // Todas marcadas («Seleccionar todas») no es un filtro: no se anuncia.
+  const todasLasEtapas =
+    etapasVisibles !== null && (etapasDelEmbudo ?? []).filter((e) => !e.is_archived).every((e) => etapasVisibles.has(e.id));
+  const nombresDeEtapas = etapasVisibles && !todasLasEtapas
     ? (() => {
         const n = (etapasDelEmbudo ?? []).filter((e) => etapasVisibles.has(e.id)).map((e) => e.name);
         return n.length <= 2 ? n.join(" · ") : `${n.length} etapas`;
