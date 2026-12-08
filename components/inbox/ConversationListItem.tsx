@@ -551,15 +551,7 @@ export function ConversationListItem({
                 + {otrosCanales.map(nombreDelCanal).join(", ")}
               </span>
             )}
-            {etapa?.lista && (
-              <span
-                data-testid="lista-para-pagar"
-                className="inline-flex h-4 shrink-0 items-center gap-0.5 rounded-full border border-[#e0623f66] bg-[#e0623f1f] px-1.5 text-[10px] font-semibold text-text"
-                title="Lista para pagar: empújala tú"
-              >
-                🔥 Lista
-              </span>
-            )}
+            {/* 🔥 Lista: quitada a pedido de Jay (8-dic-2026, «no me sirve»). */}
             {/* O SELO DO EXEMPLO vem ANTES das etiquetas de propósito: a faixa
                 mostra no máximo 2 etiquetas e as que sobram viram "+N". Um
                 estado que decide se a conversa entra na base de conhecimento

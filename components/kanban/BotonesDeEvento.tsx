@@ -55,24 +55,20 @@ export function BotonesDeEvento({ filters, onChange, leads, children }: Props) {
     const tags = [...(evento ? [evento] : []), ...(lista ? [ETIQUETA_LISTA] : [])];
     onChange({ ...filters, tag: tags.length ? tags : undefined, tagMode: undefined });
   };
-  const elegir = (tag: string | null) => aplicar(tag, listaOn);
+  // 🔥 Para cerrar quitado a pedido de Jay (8-dic-2026): elegir suelta ese filtro.
+  const elegir = (tag: string | null) => aplicar(tag, false);
 
-  const botonLista = (
+  const botonLista = listaOn ? (
     <button
       type="button"
-      aria-pressed={listaOn}
       data-testid="embudo-para-cerrar"
-      title="Ver solo las clientas listas para pagar"
-      onClick={() => aplicar(activo, !listaOn)}
-      className={cn(
-        "flex h-10 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors",
-        listaOn ? "border-transparent bg-[#e0623f] text-white" : "border-border bg-surface text-text hover:bg-surface-elevated",
-      )}
+      title="Quitar el filtro viejo de listas para pagar"
+      onClick={() => aplicar(activo, false)}
+      className="flex h-10 shrink-0 items-center gap-2 rounded-full border border-border bg-surface px-4 text-sm font-medium text-text hover:bg-surface-elevated"
     >
-      🔥 Para cerrar
-      <span className="text-xs opacity-70">{cuenta.get(ETIQUETA_LISTA) ?? 0}</span>
+      ✕ Quitar filtro
     </button>
-  );
+  ) : null;
 
   if (presentes.length === 0)
     return (
