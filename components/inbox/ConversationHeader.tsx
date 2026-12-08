@@ -56,6 +56,7 @@ import { motivoDoContato } from "@/lib/inbox/motivo-do-envio-bloqueado";
 import type { ConversationWithContact } from "@/hooks/inbox/useConversationsRealtime";
 import { rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-contato";
 import { phoneForDisplay } from "@/lib/channels/phone-variants";
+import { paisDelTelefono } from "@/lib/elegancia/pais-del-telefono";
 import { useEnderecoDaResposta } from "@/hooks/inbox/useEnderecoDaResposta";
 import { rotuloDoCanalDaConversa } from "@/lib/channels/estado";
 
@@ -182,6 +183,7 @@ export function ConversationHeader({
    */
   const rotuloCanal = rotuloDoCanalDaConversa(conversation.channel_sessions, t);
   const phone = c?.phone_number ? phoneForDisplay(c.phone_number) : null;
+  const pais = paisDelTelefono(c?.phone_number);
   const status = conversation.status;
   const isMineAssigned = conversation.assigned_to_user_id === user.id;
   const isOpen = status === "open" || conversation.assigned_to_user_id == null;
@@ -443,11 +445,34 @@ export function ConversationHeader({
             <OwnerBadge ownerKind={null} ownerName={null} />
           )}
         </div>
-        {phone && (
-          // No celular o telefone sai: cada linha do cabeçalho é altura tirada
-          // do fio, e o número continua na Ficha.
-          <p className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-xs text-muted-foreground max-md:hidden">
-            <Phone size={11} weight="regular" aria-hidden /> {phone}
+        {(phone || pais) && (
+          // Elegancia (pedido de Jay, 8-dic-2026): bandera y nombre del país,
+          // sacados del prefijo del teléfono, para ver de un vistazo de dónde
+          // es la clienta. El país se ve también en el celular; el número no
+          // (cada línea del cabezal es altura quitada al chat, y sigue en la Ficha).
+          <p className="mt-0.5 flex min-w-0 items-center gap-2 truncate text-xs text-muted-foreground">
+            {pais && (
+              <span
+                className="inline-flex shrink-0 items-center gap-1 font-medium text-foreground"
+                data-testid="pais-del-contacto"
+                title={pais.nombre}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element -- SVG estático de /public, 16×12 */}
+                <img
+                  src={`/banderas/${pais.iso}.svg`}
+                  alt=""
+                  width={16}
+                  height={12}
+                  className="h-3 w-4 rounded-[2px] object-cover ring-1 ring-border"
+                />
+                {pais.nombre}
+              </span>
+            )}
+            {phone && (
+              <span className="inline-flex min-w-0 items-center gap-1 truncate max-md:hidden">
+                <Phone size={11} weight="regular" aria-hidden /> {phone}
+              </span>
+            )}
           </p>
         )}
         {/* Contato com telefone extra: diz por qual número a resposta sai. Sem
