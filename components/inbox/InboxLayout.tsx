@@ -1464,8 +1464,5 @@ function etapasValidas(
   if (!delEmbudo) return elegidas;
   const existentes = new Set(delEmbudo.filter((e) => !e.is_archived).map((e) => e.id));
   const validas = elegidas.filter((id) => existentes.has(id));
-  // Todas marcadas («Seleccionar todas») = sin filtro: así no se esconden los
-  // chats que aún no tienen pedido en el embudo.
-  if (validas.length === 0 || validas.length === existentes.size) return undefined;
-  return validas;
+  return validas.length > 0 ? validas : undefined;
 }

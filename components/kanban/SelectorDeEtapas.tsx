@@ -92,10 +92,7 @@ export function SelectorDeEtapas({
 
   if (etapas.length === 0) return null;
 
-  // Todas marcadas (con «Seleccionar todas») se guarda la lista completa para que
-  // las casillas se vean marcadas, pero para ver es lo mismo que no filtrar.
-  const todasMarcadas = visibles !== null && etapas.every((e) => visibles.has(e.id));
-  const filtrando = visibles !== null && !todasMarcadas;
+  const filtrando = visibles !== null;
   const nombres = etapas.filter((e) => visibles?.has(e.id)).map((e) => e.name);
   const etiqueta = !filtrando
     ? textoSinFiltro
@@ -107,8 +104,8 @@ export function SelectorDeEtapas({
     const actual = new Set(visibles ?? []);
     if (actual.has(id)) actual.delete(id);
     else actual.add(id);
-    // Sin ninguna marcada se ven todas.
-    onChange(actual.size === 0 ? null : [...actual]);
+    // Marcar todas es lo mismo que no filtrar.
+    onChange(actual.size === 0 || actual.size === etapas.length ? null : [...actual]);
   };
 
   const boton = "flex h-10 shrink-0 items-center gap-2 rounded-full border pl-1.5 pr-4 text-sm font-medium transition-colors";
@@ -139,18 +136,18 @@ export function SelectorDeEtapas({
           <span className="text-sm font-semibold">Ver solo estas etapas</span>
           <button
             type="button"
-            onClick={() => onChange(todasMarcadas ? null : etapas.map((e) => e.id))}
+            onClick={() => onChange(null)}
             className={cn(
               "rounded-full px-3 py-1 text-xs font-medium",
               filtrando ? "bg-accent text-accent-foreground" : "text-muted-foreground",
             )}
           >
-            {todasMarcadas ? "Quitar todas" : "Seleccionar todas"}
+            Ver todas
           </button>
         </div>
         <ul className="flex max-h-[60vh] flex-col gap-0.5 overflow-y-auto">
           {etapas.map((e) => {
-            const marcada = visibles?.has(e.id) ?? false;
+            const marcada = filtrando && visibles.has(e.id);
             return (
               <li key={e.id}>
                 <button
