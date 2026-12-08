@@ -364,8 +364,7 @@ export function InboxLayout({
       channel_session_id: lembrados.channel_session_id,
       onlyUnread: lembrados.onlyUnread ?? false,
       etapas: leerEtapasDeLaBandeja(orgId),
-      // 🔥 Para cerrar ya no existe (8-dic-2026): un filtro guardado no se recupera.
-      lista: undefined,
+      lista: leerCalientesDeLaBandeja(orgId),
     }));
     // O contexto acompanha o estado restaurado no PRÓXIMO render. Uma ref
     // marcada aqui liberaria o efeito de gravação com os filtros anteriores.
@@ -1433,9 +1432,20 @@ function guardarEtapasDeLaBandeja(orgId: string, etapas: string[] | undefined): 
   }
 }
 
-const claveListaBandeja = (orgId: string) => `eleg-lista-bandeja:${orgId}`;
+// Clave nueva (8-dic-2026): el viejo «Para cerrar» guardado no se vuelve «Calientes» solo.
+const claveListaBandeja = (orgId: string) => `eleg-calientes-bandeja:${orgId}`;
 
-/** Elegancia: borra el 🔥 "Para cerrar" que quedó guardado en el aparato (quitado el 8-dic-2026). */
+/** Elegancia: 🔥 "Calientes" prendido en la Bandeja, guardado en este aparato. */
+function leerCalientesDeLaBandeja(orgId: string): boolean | undefined {
+  try {
+    window.localStorage.removeItem(`eleg-lista-bandeja:${orgId}`);
+    return window.localStorage.getItem(claveListaBandeja(orgId)) === "1" ? true : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Elegancia: guarda el 🔥 "Calientes" de la Bandeja en este aparato. */
 function guardarListaDeLaBandeja(orgId: string, lista: boolean | undefined): void {
   try {
     if (lista) window.localStorage.setItem(claveListaBandeja(orgId), "1");

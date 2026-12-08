@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 
 import type { Locale } from "date-fns";
@@ -21,6 +21,7 @@ import {
   STATUS_ENCERRADOS,
 } from "@/lib/inbox/comando-da-conversa";
 import { cn } from "@/lib/utils";
+import { ChipDeCalor, MenuDeCalor } from "@/components/inbox/CalorDeLaClienta";
 import type { ConversationWithContact } from "@/hooks/inbox/useConversationsRealtime";
 import { rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-contato";
 import { phoneForDisplay } from "@/lib/channels/phone-variants";
@@ -288,6 +289,9 @@ export function ConversationListItem({
     : t("Usar como exemplo para a IA");
 
   const etapa = conversation.etapa_del_embudo ?? null;
+  // 🔥 Clic derecho → intención de compra a mano (pedido de Jay, 8-dic-2026).
+  const filaRef = useRef<HTMLDivElement>(null);
+  const [menuDeCalor, setMenuDeCalor] = useState<{ x: number; y: number } | null>(null);
 
   const temSelos =
     visibleTags.length > 0 ||
@@ -300,6 +304,7 @@ export function ConversationListItem({
 
   return (
     <div
+      ref={filaRef}
       className={cn(
         "relative flex w-full items-start border-b border-border/70",
         selecionado && "bg-accent-soft",
@@ -367,6 +372,14 @@ export function ConversationListItem({
           largo.current.t = null;
         }}
         onContextMenu={(e) => {
+          if (etapa?.lead_id) {
+            e.preventDefault();
+            // Un toque largo en el celular también dispara contextmenu: ahí manda la selección.
+            if (largo.current.disparo) return;
+            const caja = filaRef.current?.getBoundingClientRect();
+            setMenuDeCalor({ x: e.clientX - (caja?.left ?? 0), y: e.clientY - (caja?.top ?? 0) });
+            return;
+          }
           if (onAlternarSelecao) e.preventDefault();
         }}
         onClick={() => {
@@ -551,7 +564,8 @@ export function ConversationListItem({
                 + {otrosCanales.map(nombreDelCanal).join(", ")}
               </span>
             )}
-            {/* 🔥 Lista: quitada a pedido de Jay (8-dic-2026, «no me sirve»). */}
+            {/* 🔥 Calor 1-3 «Caliente» (reemplaza al «🔥 Lista», pedido de Jay 8-dic-2026). */}
+            <ChipDeCalor calor={etapa?.calor} aMano={etapa?.calor_a_mano} />
             {/* O SELO DO EXEMPLO vem ANTES das etiquetas de propósito: a faixa
                 mostra no máximo 2 etiquetas e as que sobram viram "+N". Um
                 estado que decide se a conversa entra na base de conhecimento
@@ -624,6 +638,14 @@ export function ConversationListItem({
         >
           <Sparkle size={14} weight={exemploMarcado ? "fill" : "regular"} aria-hidden />
         </button>
+      )}
+      {etapa?.lead_id && menuDeCalor && (
+        <MenuDeCalor
+          leadId={etapa.lead_id}
+          tags={etapa.lead_tags ?? []}
+          posicion={menuDeCalor}
+          onCerrar={() => setMenuDeCalor(null)}
+        />
       )}
     </div>
   );

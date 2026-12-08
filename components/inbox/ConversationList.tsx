@@ -148,8 +148,12 @@ export function ConversationList({
       if (g.length > 1) otros.set(fila.id, g.filter((c) => c.id !== fila.id).map((c) => c.channel));
       return fila;
     });
-    return { items: lista, otrosCanalesPorId: otros };
-  }, [crudos, selectedId]);
+    // 🔥 Con «Calientes» prendido, las más calientes primero (3 → 1); dentro del
+    // mismo nivel sigue el orden de siempre (la más reciente arriba).
+    const calor = (c: ConversationWithContact) => c.etapa_del_embudo?.calor ?? 0;
+    const ordenada = filters.lista ? [...lista].sort((a, b) => calor(b) - calor(a)) : lista;
+    return { items: ordenada, otrosCanalesPorId: otros };
+  }, [crudos, selectedId, filters.lista]);
 
   // Notify parent of currently-visible IDs (for j/k nav). Must use effect
   // (not render-time call) — invoking onVisibleChange during render triggers

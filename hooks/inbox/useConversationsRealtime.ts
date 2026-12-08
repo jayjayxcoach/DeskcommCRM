@@ -85,7 +85,17 @@ export type ConversationWithContact = Conversation & {
    * color del embudo (`lib/elegancia/etapa-del-contacto.ts`). `null` = sin
    * pedido; ausente = respuesta en caché de antes del campo.
    */
-  etapa_del_embudo?: { id: string; nombre: string; color: string; lista?: boolean } | null;
+  etapa_del_embudo?: {
+    id: string;
+    nombre: string;
+    color: string;
+    lista?: boolean;
+    /** 🔥 0-3 (`lib/elegancia/calor.ts`). */
+    calor?: 0 | 1 | 2 | 3;
+    calor_a_mano?: boolean;
+    lead_id?: string;
+    lead_tags?: string[];
+  } | null;
 };
 
 /** O vocabulário de LEITURA (7), que inclui os dois estados que só o motor escreve. */

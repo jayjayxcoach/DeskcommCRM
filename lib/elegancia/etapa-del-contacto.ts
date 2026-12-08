@@ -16,6 +16,7 @@
  * abiertas por su orden con `COLORES_DE_ETAPA`.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { calorAMano, nivelVisible, type NivelDeCalor } from "./calor";
 
 /** Los puntos de color del Resumen, en el orden de las etapas abiertas. */
 export const COLORES_DE_ETAPA = [
@@ -66,11 +67,20 @@ export interface EtapaDelEmbudo {
   id: string;
   nombre: string;
   color: string;
-  /** 🔥 su pedido principal está abierto y lleva `lista-para-pagar`. */
+  /** 🔥 su pedido principal está abierto y lleva `lista-para-pagar` (viejo, ya no se muestra). */
   lista?: boolean;
+  /** 🔥 calor 0-3 que se VE (ya enfriado por días sin escribir). Ver `lib/elegancia/calor.ts`. */
+  calor?: NivelDeCalor;
+  /** Jay lo puso a mano con clic derecho. */
+  calor_a_mano?: boolean;
+  /** El pedido principal (para cambiar el calor con clic derecho). */
+  lead_id?: string;
+  /** Sus etiquetas (para calcular el cambio de calor). */
+  lead_tags?: string[];
 }
 
 interface PedidoMinimo {
+  id?: string;
   contact_id: string | null;
   stage_id: string;
   status: string | null;
@@ -112,7 +122,28 @@ export function etapaPrincipalPorContacto(pedidos: readonly PedidoMinimo[]): Map
   return salida;
 }
 
-const COLUMNAS_PEDIDO = "contact_id, stage_id, status, updated_at, tags";
+const COLUMNAS_PEDIDO = "id, contact_id, stage_id, status, updated_at, tags";
+
+/** contacto → el último mensaje que ELLA escribió (en cualquiera de sus canales). */
+async function ultimoMensajeDeElla(
+  supabase: SupabaseClient,
+  organizationId: string,
+  contactos: readonly string[],
+): Promise<Map<string, string>> {
+  const salida = new Map<string, string>();
+  for (let i = 0; i < contactos.length; i += 200) {
+    const { data, error } = await supabase
+      .from("conversations")
+      .select("contact_id, last_inbound_at")
+      .eq("organization_id", organizationId)
+      .in("contact_id", contactos.slice(i, i + 200));
+    if (error) throw error;
+    for (const f of (data ?? []) as { contact_id: string; last_inbound_at: string | null }[]) {
+      if (f.last_inbound_at && (salida.get(f.contact_id) ?? "") < f.last_inbound_at) salida.set(f.contact_id, f.last_inbound_at);
+    }
+  }
+  return salida;
+}
 
 /**
  * Los contactos cuyo pedido principal está en alguna de `etapas`, del pedido
@@ -125,8 +156,8 @@ export async function contactosEnEtapas(
   supabase: SupabaseClient,
   organizationId: string,
   etapas: readonly string[],
-  /** 🔥 solo las clientas listas para pagar (sola o junto con `etapas`). */
-  soloListas = false,
+  /** 🔥 solo las clientas con calor (1-3 fueguitos que se ven), sola o junto con `etapas`. */
+  soloCalientes = false,
 ): Promise<string[]> {
   const pedidos: PedidoMinimo[] = [];
   const LOTE = 1000;
@@ -143,8 +174,15 @@ export async function contactosEnEtapas(
     if (!data || data.length < LOTE) break;
   }
   const elegidas = new Set(etapas);
-  return [...pedidoPrincipalPorContacto(pedidos)]
-    .filter(([, p]) => (elegidas.size === 0 || elegidas.has(p.stage_id)) && (!soloListas || pedidoListoParaPagar(p)))
+  let candidatas = [...pedidoPrincipalPorContacto(pedidos)].filter(
+    ([, p]) => elegidas.size === 0 || elegidas.has(p.stage_id),
+  );
+  if (soloCalientes) {
+    candidatas = candidatas.filter(([, p]) => p.status === "open" && nivelVisible(p, null) > 0);
+    const ultimo = await ultimoMensajeDeElla(supabase, organizationId, candidatas.map(([c]) => c));
+    candidatas = candidatas.filter(([c, p]) => nivelVisible(p, ultimo.get(c)) > 0);
+  }
+  return candidatas
     .sort(([, a], [, b]) => ((b.updated_at ?? "") > (a.updated_at ?? "") ? 1 : -1))
     .map(([contacto]) => contacto);
 }
@@ -170,6 +208,10 @@ export async function conEtapaDelEmbudo<T extends { contact_id?: string | null }
       .in("contact_id", contactos);
     if (error || !pedidos) return sinEtapa();
     const pedidoPrincipal = pedidoPrincipalPorContacto(pedidos as PedidoMinimo[]);
+    const conFuego = [...pedidoPrincipal].filter(([, p]) => p.status === "open" && nivelVisible(p, null) > 0);
+    const ultimo = conFuego.length
+      ? await ultimoMensajeDeElla(supabase, organizationId, conFuego.map(([c]) => c)).catch(() => new Map<string, string>())
+      : new Map<string, string>();
     const principal = etapaPrincipalPorContacto(pedidos as PedidoMinimo[]);
     const idsDeEtapa = [...new Set(principal.values())];
     if (idsDeEtapa.length === 0) return sinEtapa();
@@ -195,13 +237,18 @@ export async function conEtapaDelEmbudo<T extends { contact_id?: string | null }
       const etapa = etapaId ? porId.get(etapaId) : undefined;
       if (!etapa) return { ...c, etapa_del_embudo: null };
       const delFunil = todas.filter((e) => e.pipeline_id === etapa.pipeline_id);
+      const pedido = pedidoPrincipal.get(c.contact_id as string);
       return {
         ...c,
         etapa_del_embudo: {
           id: etapa.id,
           nombre: etapa.name,
           color: colorDeEtapa(etapa, delFunil),
-          lista: pedidoListoParaPagar(pedidoPrincipal.get(c.contact_id as string) ?? { status: null }),
+          lista: pedidoListoParaPagar(pedido ?? { status: null }),
+          calor: pedido ? nivelVisible(pedido, ultimo.get(c.contact_id as string)) : 0,
+          calor_a_mano: calorAMano(pedido?.tags),
+          lead_id: pedido?.id,
+          lead_tags: pedido?.tags ?? [],
         },
       };
     });

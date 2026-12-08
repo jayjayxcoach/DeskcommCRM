@@ -144,7 +144,7 @@ export interface InboxFiltersValue {
    * por aparato (InboxLayout) y no cambia ningún pedido.
    */
   etapas?: string[];
-  /** Elegancia: 🔥 solo las clientas listas para pagar. Se guarda por aparato. */
+  /** Elegancia: 🔥 solo las clientas calientes (1-3 fueguitos), las más calientes primero. Se guarda por aparato. */
   lista?: boolean;
 }
 
@@ -627,6 +627,9 @@ export function InboxFilters({
         {!filtrosAbiertos && nombresDeEtapas && (
           <span className="eleg-inbox-filtros-etapa">· {nombresDeEtapas}</span>
         )}
+        {!filtrosAbiertos && value.lista && (
+          <span className="eleg-inbox-filtros-etapa">· 🔥 Calientes</span>
+        )}
       </button>
       <div className="eleg-inbox-filtros space-y-2 px-3 pt-3 pb-2" data-abierto={filtrosAbiertos ? "" : undefined}>
         <div className="flex items-center gap-2">
@@ -936,7 +939,19 @@ export function InboxFilters({
               className="h-9 min-w-0 flex-1 shrink pl-1 pr-3 text-xs"
               textoSinFiltro="Todas las etapas"
             />
-            {/* 🔥 Para cerrar: quitado a pedido de Jay (8-dic-2026, «no me sirve»). */}
+            {/* 🔥 Calientes: solo las clientas con 1-3 fueguitos, las más calientes
+                primero (reemplaza a «Para cerrar»; pedido de Jay, 8-dic-2026). */}
+            <button
+              type="button"
+              aria-pressed={Boolean(value.lista)}
+              data-testid="filtro-calientes"
+              onClick={() => onChange({ ...value, lista: value.lista ? undefined : true })}
+              title="Ver solo las clientas calientes, las de 🔥🔥🔥 primero"
+              className="eleg-para-cerrar h-9 shrink-0 rounded-md border px-3 text-xs font-medium"
+              data-activo={value.lista ? "" : undefined}
+            >
+              🔥 Calientes
+            </button>
           </div>
         )}
       </div>
