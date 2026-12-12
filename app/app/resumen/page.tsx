@@ -14,11 +14,11 @@ import {
   aDolares,
   dinero,
   eventoDe,
-  gastoDeIa,
   gastoDiarioDeFacebook,
   sumaPorMoneda,
-  ultimosMeses,
 } from "@/lib/elegancia/datos";
+import { balance, cobrosDelRango, leerCobros, leerGastos } from "@/lib/elegancia/cobros-servidor";
+import { cuenta, diaLocal, leerRango, mesesDelRango } from "@/lib/elegancia/finanzas";
 import { COOKIE_RESUMEN, leerDisposicion } from "@/lib/elegancia/resumen-orden";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -148,8 +148,6 @@ export default async function ResumenPage() {
   const hoyIso = new Date().toISOString().slice(0, 10);
   const mes = hoyIso.slice(0, 7);
   const abiertos = leads.filter((l) => l.status === "open");
-  const ganados = leads.filter((l) => l.status === "won");
-  const ganadosMes = ganados.filter((l) => (l.closed_at ?? "").startsWith(mes));
   const nuevosMes = leads.filter((l) => l.created_at.startsWith(mes));
   const deAnuncio = nuevosMes.filter((l) =>
     (l.tags ?? []).some((t) => t.toLowerCase() === "meta_ads"),
@@ -204,20 +202,28 @@ export default async function ResumenPage() {
   const verDinero = ROLE_RANK[org.role] >= ROLE_RANK.manager;
   const desde = new Date(Date.now() - 41 * 864e5).toISOString().slice(0, 10);
   const admin = createAdminClient();
-  const ia = verDinero ? await gastoDeIa(admin, org.orgId, ultimosMeses(1)) : [];
-  const fbDiario = verDinero ? await gastoDiarioDeFacebook(admin, org.orgId, desde, hoyIso) : null;
-  const vendido = ganadosMes.reduce((a, l) => a + aDolares(l.value_cents, l.currency), 0);
-  const fbMes = Object.entries(fbDiario ?? {})
-    .filter(([k]) => k.startsWith(mes))
-    .reduce((a, [, v]) => a + v, 0);
-  const iaMes = ia[0]?.centavos ?? 0;
-  const queda = vendido - fbMes - iaMes;
-  // Ventas cerradas por día (en dólares), para la etiqueta "Ganado" de la gráfica.
+  // El dinero sale de las capturas de pago (elegancia_cobros) con el MISMO cálculo que Finanzas:
+  // antes sumaba el valor de los negocios en Pagado y por eso decía 692 en 13 contra 561 en 10.
+  const rangoMes = leerRango({});
+  const { cobros } = verDinero ? await leerCobros(supabase, org.orgId) : { cobros: [] };
+  const cobrosMes = cobrosDelRango(cobros, rangoMes);
+  const [fbDiario, gastosMes] = verDinero
+    ? await Promise.all([
+        gastoDiarioDeFacebook(admin, org.orgId, desde, hoyIso),
+        leerGastos(admin, org.orgId, rangoMes, mesesDelRango(rangoMes)),
+      ])
+    : [null, { meta: 0, iaTotal: 0 }];
+  const caja = balance(cobrosMes, gastosMes);
+  const vendido = caja.bruto;
+  const fbMes = gastosMes.meta;
+  const iaMes = gastosMes.iaTotal;
+  const queda = caja.queda;
+  // Lo que entró por día (hora de Ecuador), para la etiqueta "Ganado" de la gráfica.
   const ventasPorDia: Record<string, number> = {};
-  for (const l of ganados) {
-    if (!l.closed_at) continue;
-    const dia = new Date(new Date(l.closed_at).getTime() - 5 * 3600e3).toISOString().slice(0, 10); // hora de Ecuador
-    ventasPorDia[dia] = (ventasPorDia[dia] ?? 0) + aDolares(l.value_cents, l.currency);
+  for (const c of cobros) {
+    if (!cuenta(c.estado)) continue;
+    const dia = diaLocal(c.pagado_at);
+    ventasPorDia[dia] = (ventasPorDia[dia] ?? 0) + c.usd_cents;
   }
   const enlace = (id: string) => (funil ? `/app/pipelines/${funil.id}?lead=${id}` : "/app/kanban");
 
@@ -232,19 +238,21 @@ export default async function ResumenPage() {
               <Card className="p-[18px]">
                 <Titulo
                   texto="Lo que entra y lo que sale"
-                  nota={MESES_LARGOS[Number(mes.slice(5, 7)) - 1]}
+                  nota={MESES_LARGOS[Number(rangoMes.desde.slice(5, 7)) - 1]}
                   enlace="/app/finanzas"
                 />
                 <div className="flex flex-wrap items-end gap-[clamp(18px,3vw,40px)]">
                   <div>
                     <div className="eleg-big">{dinero(vendido)}</div>
-                    <div className="mt-1.5 text-[13px] text-text-muted">vendido</div>
+                    <div className="mt-1.5 text-[13px] text-text-muted">
+                      vendido · {caja.ventas} {caja.ventas === 1 ? "pago" : "pagos"}
+                    </div>
                   </div>
                   <div>
-                    <div className="eleg-big eleg-malo">−{dinero(fbMes + iaMes, "USD", 2)}</div>
+                    <div className="eleg-big eleg-malo">−{dinero(caja.sale, "USD", 2)}</div>
                     <div className="mt-1.5 text-[13px] text-text-muted">
                       Facebook {fbDiario === null ? "—" : dinero(fbMes, "USD", 2)} · IA{" "}
-                      {dinero(iaMes, "USD", 2)}
+                      {dinero(iaMes, "USD", 2)} · comisiones {dinero(caja.comision, "USD", 2)}
                     </div>
                   </div>
                   <div>
@@ -468,7 +476,7 @@ export default async function ResumenPage() {
           <Dato
             icono="trofeo"
             valor={dinero(vendido)}
-            extra={`${ganadosMes.length} pago${ganadosMes.length === 1 ? "" : "s"}`}
+            extra={`${caja.ventas} pago${caja.ventas === 1 ? "" : "s"} con comprobante`}
             titulo="Vendido este mes"
           />
           <Dato

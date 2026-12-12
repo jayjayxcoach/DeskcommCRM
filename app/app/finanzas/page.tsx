@@ -6,12 +6,11 @@ import { Card } from "@/components/ui/card";
 import { Kpi, usd, Ventas, type ParamsDeFinanzas } from "@/components/elegancia/finanzas/Ventas";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
-import { dinero, eventoDe, gastoDeIa, gastoDiarioDeFacebook, nombreDelMes } from "@/lib/elegancia/datos";
+import { dinero, gastoDiarioDeFacebook, nombreDelMes } from "@/lib/elegancia/datos";
 import {
   crecimiento,
   cuenta,
   diaLocal,
-  diasDelRango,
   esMetodo,
   fechaCorta,
   leerRango,
@@ -28,6 +27,7 @@ import {
   type Metodo,
   type Rango,
 } from "@/lib/elegancia/finanzas";
+import { cobrosDelRango, enlacesDeCapturas, leerCobros, leerGastos } from "@/lib/elegancia/cobros-servidor";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -38,33 +38,11 @@ export const metadata: Metadata = { title: "Finanzas" };
 const PLAN_CLAUDE_USD_CENTS = 20000;
 /** Desde cuándo se cuenta la inversión de Invitaciones de Amor (primeras campañas de prueba, oct-2026). */
 const INICIO_DEL_PROYECTO = "2026-10-01";
+/** Desde cuánto falta para llamarlo «saldo pendiente» (debajo es redondeo del cambio de pesos). */
+const SALDO_MINIMO_USD_CENTS = 500;
 
 type Tab = "ventas" | "gastos" | "resumen";
 type Params = ParamsDeFinanzas;
-
-interface FilaCobro {
-  id: string;
-  contact_id: string | null;
-  pagado_at: string;
-  metodo: string;
-  monto_cents: number;
-  moneda: string;
-  usd_cents: number;
-  comision_cents: number;
-  pais: string | null;
-  comprobante: string | null;
-  nota: string | null;
-  estado: Cobro["estado"];
-  motivo: string | null;
-  comprobante_mensaje_id: string | null;
-  contacts: { name: string | null } | null;
-  elegancia_cobro_ventas: Array<{
-    lead_id: string;
-    usd_cents: number;
-    es_adicional: boolean;
-    crm_leads: { title: string | null; tags: string[] | null } | null;
-  }>;
-}
 
 /**
  * Finanzas (Elegancia de Amor), 3 pestañas con un filtro de fechas común:
@@ -88,51 +66,44 @@ export default async function FinanzasPage({ searchParams }: { searchParams: Pro
   const supabase = await createClient();
   const admin = createAdminClient();
 
-  // Todos los cobros de la organización (son pocos): el rango, el mes anterior y las temporadas salen de aquí.
-  const { data: filas, error } = await supabase
-    .from("elegancia_cobros")
-    .select(
-      "id, contact_id, comprobante_mensaje_id, pagado_at, metodo, monto_cents, moneda, usd_cents, comision_cents, pais, comprobante, nota, estado, motivo, contacts(name), elegancia_cobro_ventas(lead_id, usd_cents, es_adicional, crm_leads(title, tags))",
-    )
-    .eq("organization_id", org.orgId)
-    .order("pagado_at", { ascending: false })
-    .limit(5000);
-  const todos: Cobro[] = ((filas ?? []) as unknown as FilaCobro[]).map(({ contacts, comprobante_mensaje_id, ...f }) => ({
-    ...f,
-    clienta: contacts?.name ?? null,
-    captura_id: comprobante_mensaje_id,
-    metodo: esMetodo(f.metodo) ? f.metodo : "sin_dato",
-    monto_cents: Number(f.monto_cents),
-    partes: (f.elegancia_cobro_ventas ?? [])
-      .map((p) => ({
-        lead_id: p.lead_id,
-        usd_cents: p.usd_cents,
-        es_adicional: p.es_adicional,
-        titulo: p.crm_leads?.title ?? null,
-        evento: eventoDe(p.crm_leads?.tags ?? null),
-      }))
-      .sort((a, b) => Number(a.es_adicional) - Number(b.es_adicional)),
-  }));
-  const enRango = todos.filter((c) => c.pagado_at >= lim.desde && c.pagado_at < lim.hasta);
+  // Todos los cobros (son pocos): el rango, el mes anterior y las temporadas salen de aquí. MISMA lectura que el Resumen.
+  const { cobros: todos, error } = await leerCobros(supabase, org.orgId);
+  const enRango = cobrosDelRango(todos, rango);
 
-  // Ventas en Pagado del rango que no tienen captura colgada: no suman hasta que llegue (o se registre) su comprobante.
+  // Ventas en Pagado a las que les falta dinero: sin ninguna captura (no suman) o con saldo pendiente.
   const { data: ganadas } = await supabase
     .from("crm_leads")
-    .select("id, title, value_cents, closed_at, elegancia_cobro_ventas(lead_id)")
+    .select("id, title, value_cents, closed_at, elegancia_cobro_ventas(usd_cents)")
     .eq("organization_id", org.orgId)
     .eq("status", "won")
-    .gte("closed_at", lim.desde)
-    .lt("closed_at", lim.hasta)
-    .limit(2000);
-  const sinComprobante = ((ganadas ?? []) as unknown as Array<{
+    .limit(5000);
+  const pendientes = ((ganadas ?? []) as unknown as Array<{
     id: string;
     title: string | null;
     value_cents: number | null;
     closed_at: string;
-    elegancia_cobro_ventas: unknown;
+    elegancia_cobro_ventas: { usd_cents: number } | Array<{ usd_cents: number }> | null;
   }>)
-    .filter((l) => !l.elegancia_cobro_ventas || (Array.isArray(l.elegancia_cobro_ventas) ? l.elegancia_cobro_ventas.length === 0 : false))
-    .map((l) => ({ id: l.id, titulo: l.title ?? "Negocio", usd_cents: l.value_cents ?? 0, cerrado_at: l.closed_at }));
+    .map((l) => {
+      const partes = l.elegancia_cobro_ventas == null ? [] : Array.isArray(l.elegancia_cobro_ventas) ? l.elegancia_cobro_ventas : [l.elegancia_cobro_ventas];
+      return {
+        id: l.id,
+        titulo: l.title ?? "Negocio",
+        vale_cents: l.value_cents ?? 0,
+        cobrado_cents: partes.reduce((a, p) => a + p.usd_cents, 0),
+        cerrado_at: l.closed_at,
+      };
+    })
+    // Menos de 5 USD de diferencia es redondeo del cambio de pesos: no es saldo.
+    // «Por cobrar» mira toda la historia (una deuda de noviembre sigue pendiente en diciembre);
+    // «En Pagado sin comprobante» solo el rango elegido.
+    .filter((v) =>
+      v.cobrado_cents === 0
+        ? v.cerrado_at >= lim.desde && v.cerrado_at < lim.hasta
+        : v.vale_cents - v.cobrado_cents >= SALDO_MINIMO_USD_CENTS,
+    );
+
+  const capturas = tab === "ventas" ? await enlacesDeCapturas(admin, org.orgId, todos.map((c) => c.captura_id ?? "")) : {};
 
   const base = { rango: sp.rango, desde: sp.desde, hasta: sp.hasta, metodo: sp.metodo };
   const enlace = (cambios: Partial<Params>) => {
@@ -142,7 +113,7 @@ export default async function FinanzasPage({ searchParams }: { searchParams: Pro
   };
 
   return (
-    <div className="flex flex-col gap-5 p-6">
+    <div className="flex flex-col gap-5 p-4 sm:p-6">
       <header className="flex flex-wrap items-end gap-x-10 gap-y-4">
         <h1 className="max-w-xs text-4xl font-semibold leading-tight tracking-tight">Finanzas</h1>
         <p className="max-w-md text-sm text-text-muted">
@@ -166,9 +137,9 @@ export default async function FinanzasPage({ searchParams }: { searchParams: Pro
         ))}
       </nav>
 
-      {error && <p className="text-sm text-error">No se pudieron leer los cobros: {error.message}</p>}
+      {error && <p className="text-sm text-error">No se pudieron leer los cobros: {error}</p>}
 
-      {tab === "ventas" && <Ventas cobros={enRango} meses={meses} filtro={filtroMetodo} enlace={enlace} sinComprobante={sinComprobante} />}
+      {tab === "ventas" && <Ventas cobros={enRango} meses={meses} filtro={filtroMetodo} enlace={enlace} capturas={capturas} pendientes={pendientes} />}
       {tab === "gastos" && <Gastos orgId={org.orgId} admin={admin} rango={rango} meses={meses} />}
       {tab === "resumen" && (
         <Resumen orgId={org.orgId} admin={admin} supabase={supabase} rango={rango} meses={meses} enRango={enRango} todos={todos} />
@@ -217,21 +188,6 @@ function FiltroDeFechas({ rango, tab }: { rango: Rango; tab: Tab }) {
 // ─── 2. Gastos ───────────────────────────────────────────────────────────────
 type Admin = ReturnType<typeof createAdminClient>;
 
-async function leerGastos(admin: Admin, orgId: string, rango: Rango, meses: string[]) {
-  const dias = diasDelRango(rango);
-  const [porDia, ia] = await Promise.all([
-    gastoDiarioDeFacebook(admin, orgId, dias.desde, dias.hasta),
-    gastoDeIa(admin, orgId, [...meses].reverse()),
-  ]);
-  const metaPorMes = new Map(meses.map((m) => [m, 0]));
-  for (const [dia, c] of Object.entries(porDia ?? {})) {
-    const m = dia.slice(0, 7);
-    if (metaPorMes.has(m)) metaPorMes.set(m, (metaPorMes.get(m) ?? 0) + c);
-  }
-  const meta = [...metaPorMes.values()].reduce((a, b) => a + b, 0);
-  const iaTotal = ia.reduce((a, m) => a + m.centavos, 0);
-  return { porDia, conectado: porDia !== null, metaPorMes, meta, ia, iaTotal, dias };
-}
 
 async function Gastos({ admin, orgId, rango, meses }: { admin: Admin; orgId: string; rango: Rango; meses: string[] }) {
   const g = await leerGastos(admin, orgId, rango, meses);

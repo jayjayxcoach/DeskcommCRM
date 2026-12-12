@@ -1,13 +1,13 @@
 /**
- * Pestaña VENTAS de Finanzas (Elegancia, 11-dic-2026): solo lo que entra.
- * Cobros reales del rango, filtro por cuenta (método = quién tiene la plata),
- * «Para revisar», y la tabla mes a mes que se abre por día con cada venta como
- * un recibo. Sin lecturas: recibe los cobros ya filtrados por la página.
+ * Pestaña VENTAS de Finanzas (Elegancia). 12-dic-2026, pedido de Jay: una TABLA por día, una fila
+ * por pago (hora, clienta, cuenta, monto y «Ver comprobante»), sin tarjetas grandes. Arriba los
+ * tres números del rango y lo que hay que revisar; abajo la tabla. Sin lecturas: recibe todo hecho.
  */
 import Link from "next/link";
 
 import { Card } from "@/components/ui/card";
 import { CorregirCobro } from "@/components/elegancia/finanzas/CorregirCobro";
+import { VerComprobante } from "@/components/elegancia/finanzas/VerComprobante";
 import { dinero, EVENTOS_ORDEN, nombreDelMes } from "@/lib/elegancia/datos";
 import {
   agruparPor,
@@ -30,43 +30,72 @@ export function usd(c: number) {
   return dinero(c, "USD", 2);
 }
 
-function nombreDeLaVenta(c: Cobro): string {
-  const p = c.partes.find((x) => !x.es_adicional) ?? c.partes[0];
-  return c.clienta ?? (p?.titulo ?? "Cobro sin negocio").replace(/^Adicional ·\s*/, "").split(" · ")[0] ?? "Cobro";
-}
-
-/** Lo que pagó: «XV de Niralys», o el adicional si es lo único del pago. */
-function queCompro(c: Cobro): string | null {
-  const p = c.partes.find((x) => !x.es_adicional) ?? c.partes[0];
-  if (!p?.titulo) return null;
-  const partes = p.titulo.replace(/^Adicional ·\s*/, "").split(" · ");
-  return partes.slice(1).join(" · ") || null;
-}
-
-export interface VentaSinComprobante {
-  id: string;
-  titulo: string;
-  usd_cents: number;
-  cerrado_at: string;
-}
-
-function Captura({ id }: { id: string }) {
-  const src = `/api/v1/messages/${id}/media`;
+export function Kpi({ titulo, valor, detalle, tono }: { titulo: string; valor: string; detalle?: string; tono?: "bien" | "mal" }) {
   return (
-    <a href={src} target="_blank" rel="noreferrer" className="block shrink-0" title="Ver la captura del pago">
-      {/* eslint-disable-next-line @next/next/no-img-element -- la ruta firma la imagen con la sesión; next/image no aplica */}
-      <img src={src} alt="Captura del pago" loading="lazy" className="h-24 w-16 rounded-lg border border-border object-cover" />
-    </a>
+    <Card className="p-4">
+      <div className="text-[13px] text-text-muted">{titulo}</div>
+      <div className={`mt-1 text-2xl font-semibold tracking-tight ${tono === "bien" ? "text-[var(--color-success)]" : tono === "mal" ? "text-error" : ""}`}>{valor}</div>
+      {detalle && <div className="mt-1 text-xs text-text-muted">{detalle}</div>}
+    </Card>
   );
 }
 
-export function Kpi({ titulo, valor, detalle, tono }: { titulo: string; valor: string; detalle?: string; tono?: "bien" | "mal" }) {
+/** Negocio en Pagado al que le falta dinero: sin ninguna captura, o con menos de lo que vale. */
+export interface VentaPendiente {
+  id: string;
+  titulo: string;
+  vale_cents: number;
+  cobrado_cents: number;
+  cerrado_at: string;
+}
+
+const HORA = new Intl.DateTimeFormat("es-EC", { timeZone: "America/Guayaquil", hour: "numeric", minute: "2-digit", hour12: true });
+const DIA = new Intl.DateTimeFormat("es-EC", { timeZone: "America/Guayaquil", weekday: "long", day: "numeric", month: "long" });
+
+/** Nombre corto de la cuenta, para que quepa en el celular. */
+const CUENTA_CORTA: Record<Metodo, string> = {
+  transferencia_ec: "Santiago",
+  nequi: "Nequi April",
+  payphone: "PayPhone",
+  paypal: "PayPal",
+  sin_dato: "Sin cuenta",
+};
+
+function clienta(c: Cobro): string {
+  const p = c.partes.find((x) => !x.es_adicional) ?? c.partes[0];
+  return c.clienta ?? (p?.titulo ?? "Sin nombre").replace(/^Adicional ·\s*/, "").split(" · ")[0] ?? "Sin nombre";
+}
+
+/** «XV de Niralys», «XV de … + pases», «Adicional: por familia»… lo que cubre el pago, corto. */
+function queCubre(c: Cobro): string {
+  const principal = c.partes.find((p) => !p.es_adicional);
+  const adicionales = c.partes.filter((p) => p.es_adicional);
+  const evento = (t: string | null) => (t ?? "").split(" · ").slice(1).join(" · ");
+  const adic = (t: string | null) =>
+    (t ?? "").split(" · ").slice(2).join(" · ").replace(/^\d+ USD:\s*/, "").replace(/\s*\(.*\)$/, "") || "adicional";
+  if (principal && adicionales.length) return `${evento(principal.titulo)} + ${adicionales.map((a) => adic(a.titulo)).join(", ")}`;
+  if (principal) return evento(principal.titulo);
+  if (adicionales.length) return `Adicional: ${adicionales.map((a) => adic(a.titulo)).join(", ")}`;
+  return EVENTOS_ORDEN.find((e) => e.tag === c.partes[0]?.evento)?.nombre ?? "";
+}
+
+function Etiqueta({ c }: { c: Cobro }) {
+  const txt =
+    c.estado === "anulado"
+      ? "No cuenta"
+      : c.estado === "posible_duplicado"
+        ? "¿Mismo pago?"
+        : c.estado === "por_confirmar"
+          ? "Sin aprobar"
+          : c.estado === "revisar"
+            ? "Falta un dato"
+            : null;
+  if (!txt) return null;
+  const malo = c.estado === "anulado" || c.estado === "posible_duplicado";
   return (
-    <Card className="p-5">
-      <div className="text-sm text-text-muted">{titulo}</div>
-      <div className={`mt-2 text-3xl font-semibold tracking-tight ${tono === "bien" ? "text-[var(--color-success)]" : tono === "mal" ? "text-error" : ""}`}>{valor}</div>
-      {detalle && <div className="mt-2 text-xs text-text-muted">{detalle}</div>}
-    </Card>
+    <span className={`ml-1.5 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-semibold ${malo ? "bg-error/10 text-error" : "bg-surface-elevated text-text-muted"}`}>
+      {txt}
+    </span>
   );
 }
 
@@ -75,19 +104,28 @@ export function Ventas({
   meses,
   filtro,
   enlace,
-  sinComprobante = [],
+  capturas,
+  pendientes = [],
 }: {
   cobros: Cobro[];
   meses: string[];
   filtro: Metodo | null;
   enlace: (c: Partial<Params>) => string;
-  sinComprobante?: VentaSinComprobante[];
+  /** id del mensaje de la captura → enlace firmado */
+  capturas: Record<string, string>;
+  pendientes?: VentaPendiente[];
 }) {
-  const visibles = filtro ? cobros.filter((c) => c.metodo === filtro) : cobros;
+  const visibles = (filtro ? cobros.filter((c) => c.metodo === filtro) : cobros)
+    .slice()
+    .sort((a, b) => b.pagado_at.localeCompare(a.pagado_at));
   const t = totales(visibles);
   const revisar = cobros.filter((c) => c.estado === "posible_duplicado" || c.estado === "revisar" || c.estado === "por_confirmar");
-  const porMes = agruparPor(visibles, (c) => mesLocal(c.pagado_at));
   const metodosPresentes = ORDEN_METODOS.filter((m) => cobros.some((c) => c.metodo === m));
+  // La tabla muestra solo lo que suma: lo anulado no aparece y lo dudoso queda arriba, en «Para revisar».
+  const porMes = agruparPor(visibles.filter((c) => cuenta(c.estado)), (c) => mesLocal(c.pagado_at));
+  const mesesConPagos = [...meses].reverse().filter((m) => (porMes.get(m) ?? []).length > 0);
+  const sinCaptura = pendientes.filter((p) => p.cobrado_cents === 0);
+  const saldos = pendientes.filter((p) => p.cobrado_cents > 0);
 
   return (
     <>
@@ -102,209 +140,203 @@ export function Ventas({
             className={`flex items-center gap-2 rounded-full px-3 py-1.5 text-sm ${filtro === m ? "bg-surface-elevated font-semibold" : "border border-border text-text-muted"}`}
           >
             <span className="h-2 w-2 rounded-full" style={{ background: METODOS[m].color }} />
-            {METODOS[m].nombre} · {METODOS[m].titular.split(" · ")[0]}
+            {METODOS[m].titular.split(" · ")[0]}
           </Link>
         ))}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
-        <Kpi titulo={filtro ? `Entró a ${METODOS[filtro].titular}` : "Ventas brutas"} valor={usd(t.bruto)} detalle={`${t.ventas} pagos con captura`} />
-        <Kpi titulo="Comisiones de las plataformas" valor={`−${usd(t.comision)}`} detalle="PayPhone 2,82 por cada 49 (5,76 %)" />
-        <Kpi titulo="Ventas netas" valor={usd(t.neto)} tono="bien" detalle="Bruto menos comisiones" />
-        <Kpi titulo="Principal · adicionales" valor={`${usd(t.principal)}`} detalle={`Adicionales ${usd(t.adicionales)}`} />
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Kpi
+          titulo={filtro ? `Entró a ${METODOS[filtro].titular}` : "Entró (bruto)"}
+          valor={usd(t.bruto)}
+          detalle={`${t.ventas} ${t.ventas === 1 ? "pago" : "pagos"} con comprobante`}
+        />
+        <Kpi titulo="Comisiones" valor={`−${usd(t.comision)}`} detalle="PayPhone se queda el 5,76 % de cada pago" />
+        <Kpi titulo="Neto" valor={usd(t.neto)} tono="bien" detalle="Lo que queda en las cuentas" />
       </div>
 
-      {revisar.length > 0 && (
-        <Card className="border-[var(--color-warning,#c99a13)] p-5">
-          <h2 className="mb-1 text-[15px] font-semibold">Para revisar ({revisar.length})</h2>
-          <p className="mb-4 text-xs text-text-muted">
-            Los «¿es el mismo pago?» y las capturas que aún no se aprueban NO suman hasta que digas que cuentan. Los que solo
-            tienen un dato pendiente sí suman.
-          </p>
-          <ul className="flex flex-col gap-4">
-            {revisar.map((c) => (
-              <li key={c.id} className="flex flex-col gap-2 border-t border-border pt-3 first:border-0 first:pt-0">
-                {c.captura_id && <Captura id={c.captura_id} />}
-                <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-                  <span className="font-semibold">{nombreDeLaVenta(c)}</span>
-                  <span>
-                    {fechaCorta(c.pagado_at)} · {montoOriginal(c)} · <b>{usd(c.usd_cents)}</b>
-                  </span>
-                </div>
-                <p className="text-xs text-text-muted">{c.motivo ?? "Revisar"}</p>
-                <CorregirCobro
-                  id={c.id}
-                  estado={c.estado}
-                  metodo={c.metodo}
-                  usdCents={c.usd_cents}
-                  montoCents={c.monto_cents}
-                  moneda={c.moneda}
-                  pagadoAt={c.pagado_at}
-                  pais={c.pais}
-                  comprobante={c.comprobante}
-                  preguntaDuplicado={c.estado === "posible_duplicado"}
-                />
-              </li>
-            ))}
-          </ul>
+      {saldos.length > 0 && (
+        <Card className="p-4">
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className="text-[15px] font-semibold">Por cobrar</h2>
+            <span className="font-semibold">{usd(saldos.reduce((a, v) => a + v.vale_cents - v.cobrado_cents, 0))}</span>
+          </div>
+          <p className="mb-2 text-xs text-text-muted">Clientas que pagaron una parte. Suma al total cuando llegue la captura del resto.</p>
+          <table className="w-full text-sm">
+            <tbody>
+              {saldos.map((v) => (
+                <tr key={v.id} className="border-t border-border align-top">
+                  <td className="py-2 pr-2">
+                    <Link href={`/app/leads/${v.id}`} className="font-semibold underline-offset-2 hover:underline">
+                      {v.titulo.split(" · ")[0]}
+                    </Link>
+                    <div className="text-xs text-text-muted">
+                      Vale {usd(v.vale_cents)} · pagó {usd(v.cobrado_cents)}
+                    </div>
+                  </td>
+                  <td className="whitespace-nowrap py-2 text-right">
+                    <span className="font-semibold">{usd(v.vale_cents - v.cobrado_cents)}</span>
+                    <div className="text-xs text-text-muted">falta</div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </Card>
       )}
 
-      {sinComprobante.length > 0 && (
-        <Card className="p-5">
-          <h2 className="mb-1 text-[15px] font-semibold">En Pagado sin captura ({sinComprobante.length})</h2>
-          <p className="mb-3 text-xs text-text-muted">
-            Estos negocios están en Pagado pero ninguna captura de pago les corresponde, así que NO suman. Suele ser un adicional
-            registrado dos veces o un valor de más. Si el pago sí entró, que la clienta mande la captura por el chat.
-          </p>
-          <ul className="flex flex-col gap-1 text-sm">
-            {sinComprobante.map((v) => (
-              <li key={v.id} className="flex justify-between gap-2 border-t border-border pt-1 first:border-0">
-                <span>
-                  <Link href={`/app/leads/${v.id}`} className="underline-offset-2 hover:underline">
-                    {v.titulo}
-                  </Link>{" "}
-                  <span className="text-xs text-text-muted">· {fechaCorta(v.cerrado_at)}</span>
-                </span>
-                <span className="text-text-muted">{usd(v.usd_cents)}</span>
-              </li>
-            ))}
-          </ul>
+      {(revisar.length > 0 || sinCaptura.length > 0) && (
+        <Card className="p-4">
+          <h2 className="text-[15px] font-semibold">Para revisar</h2>
+          <p className="mb-2 text-xs text-text-muted">Nada de esto suma al total hasta que se aclare.</p>
+          <table className="w-full text-sm">
+            <tbody>
+              {revisar.map((c) => (
+                <tr key={c.id} className="border-t border-border align-top">
+                  <td className="py-2 pr-2">
+                    <span className="font-semibold">{clienta(c)}</span>
+                    <Etiqueta c={c} />
+                    <div className="text-xs text-text-muted">{c.motivo ?? ""}</div>
+                    <details className="mt-1">
+                      <summary className="cursor-pointer text-xs font-semibold text-accent">Corregir</summary>
+                      <div className="mt-2">
+                        <CorregirCobro
+                          id={c.id}
+                          estado={c.estado}
+                          metodo={c.metodo}
+                          usdCents={c.usd_cents}
+                          montoCents={c.monto_cents}
+                          moneda={c.moneda}
+                          pagadoAt={c.pagado_at}
+                          pais={c.pais}
+                          comprobante={c.comprobante}
+                          preguntaDuplicado={c.estado === "posible_duplicado"}
+                        />
+                      </div>
+                    </details>
+                  </td>
+                  <td className="whitespace-nowrap py-2 pr-2 text-right">
+                    {usd(c.usd_cents)}
+                    <div className="text-xs text-text-muted">{fechaCorta(c.pagado_at)}</div>
+                  </td>
+                  <td className="py-2 text-right">
+                    <VerComprobante url={c.captura_id ? (capturas[c.captura_id] ?? null) : null} titulo={clienta(c)} />
+                  </td>
+                </tr>
+              ))}
+              {sinCaptura.map((v) => (
+                <tr key={v.id} className="border-t border-border align-top">
+                  <td className="py-2 pr-2">
+                    <Link href={`/app/leads/${v.id}`} className="font-semibold underline-offset-2 hover:underline">
+                      {v.titulo}
+                    </Link>
+                    <span className="ml-1.5 whitespace-nowrap rounded bg-error/10 px-1.5 py-0.5 text-[10px] font-semibold text-error">En Pagado sin comprobante</span>
+                    <div className="text-xs text-text-muted">Si el pago sí entró, que la clienta mande la captura por el chat.</div>
+                  </td>
+                  <td className="whitespace-nowrap py-2 pr-2 text-right text-text-muted">{usd(v.vale_cents)}</td>
+                  <td className="py-2 text-right text-xs text-text-muted">{fechaCorta(v.cerrado_at, false)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </Card>
       )}
 
-      <Card className="p-5">
-        <h2 className="mb-1 text-[15px] font-semibold">Mes a mes</h2>
-        <p className="mb-4 text-xs text-text-muted">Toca un mes para verlo por día: cada captura de pago es un recibo.</p>
-        <div className="grid grid-cols-[1.4fr_1fr_1fr_1fr_0.6fr] gap-2 px-2 pb-2 text-[11px] font-semibold uppercase tracking-wider text-text-subtle">
-          <span>Mes</span>
-          <span className="text-right">Brutas</span>
-          <span className="text-right">Comisiones</span>
-          <span className="text-right">Netas</span>
-          <span className="text-right">Nº</span>
-        </div>
-        {meses.map((m) => {
-          const delMes = porMes.get(m) ?? [];
-          const tm = totales(delMes);
-          const porDia = agruparPor(delMes, (c) => diaLocal(c.pagado_at));
-          return (
-            <details key={m} className="group border-t border-border" open={meses.length === 1}>
-              <summary className="grid cursor-pointer list-none grid-cols-[1.4fr_1fr_1fr_1fr_0.6fr] gap-2 px-2 py-3 text-sm">
-                <span className="capitalize">
-                  <span className="mr-1 inline-block transition group-open:rotate-90">▸</span>
-                  {nombreDelMes(m)}
-                </span>
-                <span className="text-right font-semibold">{usd(tm.bruto)}</span>
-                <span className="text-right text-text-muted">−{usd(tm.comision)}</span>
-                <span className="text-right font-semibold text-[var(--color-success)]">{usd(tm.neto)}</span>
-                <span className="text-right">{tm.ventas}</span>
-              </summary>
-              <div className="flex flex-col gap-4 pb-4 pl-2">
-                {delMes.length === 0 && <p className="text-sm text-text-muted">Sin cobros este mes.</p>}
+      <Card className="overflow-hidden p-0">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-[11px] font-semibold text-text-subtle">
+              <th className="px-3 py-2.5 font-semibold">Clienta</th>
+              <th className="py-2.5 pr-2 text-right font-semibold">Monto</th>
+              <th className="py-2.5 pr-3 text-right font-semibold">
+                <span className="sr-only">Comprobante</span>
+              </th>
+            </tr>
+          </thead>
+          {mesesConPagos.length === 0 && (
+            <tbody>
+              <tr>
+                <td colSpan={3} className="px-3 py-6 text-center text-text-muted">
+                  Sin pagos en estas fechas.
+                </td>
+              </tr>
+            </tbody>
+          )}
+          {mesesConPagos.map((m) => {
+            const delMes = porMes.get(m) ?? [];
+            const porDia = agruparPor(delMes, (c) => diaLocal(c.pagado_at));
+            return (
+              <tbody key={m}>
+                {mesesConPagos.length > 1 && (
+                  <tr className="bg-surface-elevated">
+                    <td className="px-3 py-2 font-semibold capitalize">
+                      {nombreDelMes(m)}
+                    </td>
+                    <td colSpan={2} className="py-2 pr-3 text-right font-semibold">
+                      {usd(totales(delMes).bruto)}
+                    </td>
+                  </tr>
+                )}
                 {[...porDia.entries()].map(([dia, cs]) => (
-                  <div key={dia}>
-                    <div className="mb-2 flex justify-between text-xs font-semibold uppercase tracking-wider text-text-subtle">
-                      <span>{fechaCorta(`${dia}T17:00:00Z`, false)}</span>
-                      <span>{usd(totales(cs).bruto)}</span>
-                    </div>
-                    <div className="grid gap-2 md:grid-cols-2">
-                      {cs.map((c) => (
-                        <Recibo key={c.id} c={c} />
-                      ))}
-                    </div>
-                  </div>
+                  <DiaDePagos key={dia} cs={cs} capturas={capturas} />
                 ))}
-              </div>
-            </details>
-          );
-        })}
-        <div className="grid grid-cols-[1.4fr_1fr_1fr_1fr_0.6fr] gap-2 border-t-2 border-border px-2 py-3 text-sm font-semibold">
-          <span>Total del rango</span>
-          <span className="text-right">{usd(t.bruto)}</span>
-          <span className="text-right text-text-muted">−{usd(t.comision)}</span>
-          <span className="text-right text-[var(--color-success)]">{usd(t.neto)}</span>
-          <span className="text-right">{t.ventas}</span>
-        </div>
+              </tbody>
+            );
+          })}
+          <tfoot>
+            <tr className="border-t-2 border-border font-semibold">
+              <td className="px-3 py-3">
+                Total · {t.ventas} {t.ventas === 1 ? "pago" : "pagos"}
+              </td>
+              <td colSpan={2} className="py-3 pr-3 text-right">
+                {usd(t.bruto)}
+              </td>
+            </tr>
+          </tfoot>
+        </table>
       </Card>
     </>
   );
 }
 
-function Recibo({ c }: { c: Cobro }) {
-  const m = METODOS[c.metodo];
-  const evento = EVENTOS_ORDEN.find((e) => e.tag === c.partes[0]?.evento)?.nombre ?? "Otro evento";
-  const noCuenta = !cuenta(c.estado);
+function DiaDePagos({ cs, capturas }: { cs: Cobro[]; capturas: Record<string, string> }) {
   return (
-    <div className={`rounded-2xl border border-border p-4 text-sm ${noCuenta ? "opacity-60" : ""}`}>
-      <div className="flex items-start justify-between gap-3">
-        {c.captura_id && <Captura id={c.captura_id} />}
-        <div className="flex-1">
-          <div className="font-semibold">{nombreDeLaVenta(c)}</div>
-          {queCompro(c) && <div className="text-xs">{queCompro(c)}</div>}
-          <div className="text-xs text-text-muted">
-            {fechaCorta(c.pagado_at)} · {evento} · {c.pais ?? "sin país"}
-          </div>
-        </div>
-        <div className="text-right">
-          <div className="font-semibold">{usd(c.usd_cents)}</div>
-          {c.moneda !== "USD" && <div className="text-xs text-text-muted">{montoOriginal(c)}</div>}
-        </div>
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-        <span className="flex items-center gap-1.5 rounded-full bg-surface-elevated px-2 py-1">
-          <span className="h-2 w-2 rounded-full" style={{ background: m.color }} />
-          {m.nombre} → {m.titular}
-        </span>
-        {c.estado === "anulado" && <span className="rounded-full bg-error/10 px-2 py-1 text-error">No cuenta</span>}
-        {c.estado === "posible_duplicado" && <span className="rounded-full bg-error/10 px-2 py-1 text-error">¿Mismo pago?</span>}
-        {c.estado === "revisar" && <span className="rounded-full bg-surface-elevated px-2 py-1">Falta un dato</span>}
-        {c.estado === "por_confirmar" && <span className="rounded-full bg-surface-elevated px-2 py-1">Pago aún sin aprobar</span>}
-        {!c.captura_id && <span className="rounded-full bg-error/10 px-2 py-1 text-error">Sin captura</span>}
-      </div>
-      <dl className="mt-3 grid grid-cols-3 gap-1 text-xs">
-        <dt className="text-text-muted">Bruto</dt>
-        <dt className="text-text-muted">Comisión</dt>
-        <dt className="text-text-muted">Neto</dt>
-        <dd>{usd(c.usd_cents)}</dd>
-        <dd>−{usd(c.comision_cents)}</dd>
-        <dd className="font-semibold">{usd(c.usd_cents - c.comision_cents)}</dd>
-      </dl>
-      {c.partes.length > 0 && (
-        <ul className="mt-3 flex flex-col gap-1 border-t border-border pt-2 text-xs">
-          {c.partes.map((p) => (
-            <li key={p.lead_id} className="flex justify-between gap-2">
-              <span>
-                <span className={`mr-1.5 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${p.es_adicional ? "bg-accent/15" : "bg-surface-elevated"}`}>
-                  {p.es_adicional ? "Adicional" : "Principal"}
+    <>
+      <tr className="border-t border-border">
+        <td className="px-3 pb-1 pt-3 text-xs font-semibold text-text-muted first-letter:uppercase">
+          {DIA.format(new Date(cs[0]!.pagado_at))}
+        </td>
+        <td colSpan={2} className="pb-1 pr-3 pt-3 text-right text-xs font-semibold text-text-muted">
+          {usd(totales(cs).bruto)}
+        </td>
+      </tr>
+      {cs.map((c) => {
+        const m = METODOS[c.metodo] ?? METODOS.sin_dato;
+        const noCuenta = !cuenta(c.estado);
+        const cubre = queCubre(c);
+        return (
+          <tr key={c.id} className={`align-top ${noCuenta ? "text-text-subtle" : ""}`}>
+            <td className="py-2 pl-3 pr-1.5">
+              <span className="font-semibold">{clienta(c)}</span>
+              <Etiqueta c={c} />
+              <div className="flex items-center gap-1.5 text-xs text-text-muted">
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: m.color }} />
+                <span>
+                  {HORA.format(new Date(c.pagado_at))} · {CUENTA_CORTA[c.metodo]}
                 </span>
-                {p.es_adicional ? (p.titulo ?? "").split(" · ").slice(2).join(" · ") || "adicional" : "invitación"}
-              </span>
-              <span>{usd(p.usd_cents)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {(c.comprobante || c.nota) && (
-        <p className="mt-2 text-xs text-text-muted">
-          {c.comprobante && <>Comprobante {c.comprobante}. </>}
-          {c.nota}
-        </p>
-      )}
-      <div className="mt-3">
-        <CorregirCobro
-          id={c.id}
-          estado={c.estado}
-          metodo={c.metodo}
-          usdCents={c.usd_cents}
-          montoCents={c.monto_cents}
-          moneda={c.moneda}
-          pagadoAt={c.pagado_at}
-          pais={c.pais}
-          comprobante={c.comprobante}
-          preguntaDuplicado={c.estado === "posible_duplicado"}
-        />
-      </div>
-    </div>
+              </div>
+              {cubre && <div className="line-clamp-1 text-[11px] text-text-subtle">{cubre}</div>}
+            </td>
+            <td className="whitespace-nowrap py-2 pr-1.5 text-right">
+              <span className={noCuenta ? "line-through" : "font-semibold"}>{usd(c.usd_cents)}</span>
+              {c.moneda !== "USD" && <div className="text-[11px] text-text-muted">{montoOriginal(c)}</div>}
+            </td>
+            <td className="w-0 py-2 pr-2 text-right">
+              <VerComprobante url={c.captura_id ? (capturas[c.captura_id] ?? null) : null} titulo={`${clienta(c)} · ${usd(c.usd_cents)}`} />
+            </td>
+          </tr>
+        );
+      })}
+    </>
   );
 }
-
