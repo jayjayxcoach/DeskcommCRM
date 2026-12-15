@@ -23,7 +23,10 @@ import {
   type Metodo,
 } from "@/lib/elegancia/finanzas";
 
-export type ParamsDeFinanzas = { tab?: string; rango?: string; desde?: string; hasta?: string; metodo?: string };
+export type ParamsDeFinanzas = { tab?: string; rango?: string; desde?: string; hasta?: string; metodo?: string; vista?: string };
+
+/** Dentro de Ventas (14-dic, pedido de Jay): «Resumen» (bruto, comisión, neto, por método de cobro y por cobrar) y «Por clienta» (la lista de pagos). */
+export type VistaDeVentas = "resumen" | "clientas";
 type Params = ParamsDeFinanzas;
 
 export function usd(c: number) {
@@ -106,7 +109,9 @@ export function Ventas({
   enlace,
   capturas,
   pendientes = [],
+  vista = "resumen",
 }: {
+  vista?: VistaDeVentas;
   cobros: Cobro[];
   meses: string[];
   filtro: Metodo | null;
@@ -126,9 +131,86 @@ export function Ventas({
   const mesesConPagos = [...meses].reverse().filter((m) => (porMes.get(m) ?? []).length > 0);
   const sinCaptura = pendientes.filter((p) => p.cobrado_cents === 0);
   const saldos = pendientes.filter((p) => p.cobrado_cents > 0);
+  const todo = totales(cobros);
+  // Las tres cuentas de siempre salen aunque estén en 0; PayPal o «sin cuenta» solo si hubo pagos.
+  const metodosDelResumen = ORDEN_METODOS.filter(
+    (m) => m === "transferencia_ec" || m === "nequi" || m === "payphone" || cobros.some((c) => c.metodo === m && cuenta(c.estado)),
+  );
 
   return (
     <>
+      <nav className="flex gap-2" aria-label="Vistas de Ventas">
+        {(
+          [
+            ["resumen", "Resumen"],
+            ["clientas", "Por clienta"],
+          ] as Array<[VistaDeVentas, string]>
+        ).map(([v, txt]) => (
+          <Link
+            key={v}
+            href={enlace({ vista: v, metodo: undefined })}
+            aria-current={v === vista ? "page" : undefined}
+            className={`rounded-full px-3 py-1.5 text-sm ${v === vista ? "bg-surface-elevated font-semibold" : "border border-border text-text-muted"}`}
+          >
+            {txt}
+          </Link>
+        ))}
+      </nav>
+
+      {vista === "resumen" && (
+        <>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Kpi titulo="Entró (bruto)" valor={usd(todo.bruto)} detalle={`${todo.ventas} ${todo.ventas === 1 ? "pago" : "pagos"} con comprobante`} />
+            <Kpi titulo="Comisiones" valor={`−${usd(todo.comision)}`} detalle="PayPhone se queda el 5,76 % de cada pago" />
+            <Kpi titulo="Neto" valor={usd(todo.neto)} tono="bien" detalle="Lo que queda en las cuentas" />
+          </div>
+
+          <Card className="overflow-hidden p-0">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-[11px] font-semibold text-text-subtle">
+                  <th className="px-3 py-2.5 font-semibold">Método de pago</th>
+                  <th className="py-2.5 pr-3 text-right font-semibold">Monto</th>
+                </tr>
+              </thead>
+              <tbody>
+                {metodosDelResumen.map((m) => {
+                  const t = totales(cobros.filter((c) => c.metodo === m));
+                  return (
+                    <tr key={m} className="border-t border-border align-top">
+                      <td className="px-3 py-3">
+                        <span className="flex items-center gap-2 font-semibold">
+                          <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: METODOS[m].color }} />
+                          {METODOS[m].titular.split(" · ")[0]}
+                        </span>
+                        <div className="pl-[18px] text-xs text-text-muted">
+                          {METODOS[m].nombre} · {t.ventas} {t.ventas === 1 ? "pago" : "pagos"}
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap py-3 pr-3 text-right">
+                        <span className="font-semibold">{usd(t.bruto)}</span>
+                        {t.comision > 0 && (
+                          <div className="text-xs text-text-muted">
+                            −{usd(t.comision)} comisión · neto {usd(t.neto)}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-border font-semibold">
+                  <td className="px-3 py-3">Total</td>
+                  <td className="py-3 pr-3 text-right">{usd(todo.bruto)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </Card>
+        </>
+      )}
+
+      {vista === "clientas" && (
       <div className="flex flex-wrap gap-2">
         <Link href={enlace({ metodo: undefined })} className={`rounded-full px-3 py-1.5 text-sm ${!filtro ? "bg-surface-elevated font-semibold" : "border border-border text-text-muted"}`}>
           Todas las cuentas
@@ -144,18 +226,9 @@ export function Ventas({
           </Link>
         ))}
       </div>
+      )}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Kpi
-          titulo={filtro ? `Entró a ${METODOS[filtro].titular}` : "Entró (bruto)"}
-          valor={usd(t.bruto)}
-          detalle={`${t.ventas} ${t.ventas === 1 ? "pago" : "pagos"} con comprobante`}
-        />
-        <Kpi titulo="Comisiones" valor={`−${usd(t.comision)}`} detalle="PayPhone se queda el 5,76 % de cada pago" />
-        <Kpi titulo="Neto" valor={usd(t.neto)} tono="bien" detalle="Lo que queda en las cuentas" />
-      </div>
-
-      {saldos.length > 0 && (
+      {vista === "resumen" && saldos.length > 0 && (
         <Card className="p-4">
           <div className="flex items-baseline justify-between gap-2">
             <h2 className="text-[15px] font-semibold">Por cobrar</h2>
@@ -185,7 +258,7 @@ export function Ventas({
         </Card>
       )}
 
-      {(revisar.length > 0 || sinCaptura.length > 0) && (
+      {vista === "clientas" && (revisar.length > 0 || sinCaptura.length > 0) && (
         <Card className="p-4">
           <h2 className="text-[15px] font-semibold">Para revisar</h2>
           <p className="mb-2 text-xs text-text-muted">Nada de esto suma al total hasta que se aclare.</p>
@@ -242,6 +315,7 @@ export function Ventas({
         </Card>
       )}
 
+      {vista === "clientas" && (
       <Card className="overflow-hidden p-0">
         <table className="w-full text-sm">
           <thead>
@@ -295,6 +369,7 @@ export function Ventas({
           </tfoot>
         </table>
       </Card>
+      )}
     </>
   );
 }

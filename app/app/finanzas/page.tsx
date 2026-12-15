@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { Card } from "@/components/ui/card";
-import { Kpi, usd, Ventas, type ParamsDeFinanzas } from "@/components/elegancia/finanzas/Ventas";
+import { Kpi, usd, Ventas, type ParamsDeFinanzas, type VistaDeVentas } from "@/components/elegancia/finanzas/Ventas";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { dinero, gastoDiarioDeFacebook, nombreDelMes } from "@/lib/elegancia/datos";
@@ -62,6 +62,8 @@ export default async function FinanzasPage({ searchParams }: { searchParams: Pro
   const meses = mesesDelRango(rango);
   const lim = limitesUtc(rango);
   const filtroMetodo: Metodo | null = esMetodo(sp.metodo) ? sp.metodo : null;
+  // Con un filtro de cuenta en el enlace viejo se abre directo la lista por clienta.
+  const vista: VistaDeVentas = sp.vista === "clientas" || (!sp.vista && filtroMetodo) ? "clientas" : "resumen";
 
   const supabase = await createClient();
   const admin = createAdminClient();
@@ -105,7 +107,7 @@ export default async function FinanzasPage({ searchParams }: { searchParams: Pro
 
   const capturas = tab === "ventas" ? await enlacesDeCapturas(admin, org.orgId, todos.map((c) => c.captura_id ?? "")) : {};
 
-  const base = { rango: sp.rango, desde: sp.desde, hasta: sp.hasta, metodo: sp.metodo };
+  const base = { rango: sp.rango, desde: sp.desde, hasta: sp.hasta, metodo: sp.metodo, vista: sp.vista };
   const enlace = (cambios: Partial<Params>) => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries({ tab, ...base, ...cambios })) if (v) q.set(k, v);
@@ -122,7 +124,7 @@ export default async function FinanzasPage({ searchParams }: { searchParams: Pro
         </p>
       </header>
 
-      <FiltroDeFechas rango={rango} tab={tab} />
+      <FiltroDeFechas rango={rango} tab={tab} vista={tab === "ventas" ? vista : undefined} />
 
       <nav className="flex gap-2" aria-label="Pestañas de Finanzas">
         {(["ventas", "gastos", "resumen"] as Tab[]).map((t) => (
@@ -139,7 +141,7 @@ export default async function FinanzasPage({ searchParams }: { searchParams: Pro
 
       {error && <p className="text-sm text-error">No se pudieron leer los cobros: {error}</p>}
 
-      {tab === "ventas" && <Ventas cobros={enRango} meses={meses} filtro={filtroMetodo} enlace={enlace} capturas={capturas} pendientes={pendientes} />}
+      {tab === "ventas" && <Ventas cobros={enRango} meses={meses} filtro={filtroMetodo} enlace={enlace} capturas={capturas} pendientes={pendientes} vista={vista} />}
       {tab === "gastos" && <Gastos orgId={org.orgId} admin={admin} rango={rango} meses={meses} />}
       {tab === "resumen" && (
         <Resumen orgId={org.orgId} admin={admin} supabase={supabase} rango={rango} meses={meses} enRango={enRango} todos={todos} />
@@ -149,7 +151,7 @@ export default async function FinanzasPage({ searchParams }: { searchParams: Pro
 }
 
 // ─── Filtro de fechas ────────────────────────────────────────────────────────
-function FiltroDeFechas({ rango, tab }: { rango: Rango; tab: Tab }) {
+function FiltroDeFechas({ rango, tab, vista }: { rango: Rango; tab: Tab; vista?: string }) {
   const atajos: Array<[Atajo, string]> = [
     ["este_mes", "Este mes"],
     ["mes_pasado", "Mes pasado"],
@@ -161,7 +163,7 @@ function FiltroDeFechas({ rango, tab }: { rango: Rango; tab: Tab }) {
       {atajos.map(([a, nombre]) => (
         <Link
           key={a}
-          href={`/app/finanzas?tab=${tab}&rango=${a}`}
+          href={`/app/finanzas?tab=${tab}&rango=${a}${vista ? `&vista=${vista}` : ""}`}
           className={`rounded-full px-3 py-1.5 text-sm ${rango.atajo === a ? "bg-surface-elevated font-semibold" : "text-text-muted"}`}
         >
           {nombre}
@@ -169,6 +171,7 @@ function FiltroDeFechas({ rango, tab }: { rango: Rango; tab: Tab }) {
       ))}
       <form action="/app/finanzas" className="ml-auto flex flex-wrap items-center gap-2 text-sm">
         <input type="hidden" name="tab" value={tab} />
+        {vista && <input type="hidden" name="vista" value={vista} />}
         <label className="flex items-center gap-1 text-text-muted">
           Desde
           <input type="month" name="desde" defaultValue={rango.desde} className="rounded-lg border border-border bg-surface px-2 py-1" />
