@@ -1712,6 +1712,9 @@ export const AUDIT_ACTIONS = [
   // mismo pago»). Metadata con los NOMES de los campos y el estado nuevo, nunca datos de la clienta.
   "elegancia.cobro_corregido",
   "elegancia.gasto_corregido",
+  // Elegancia (14-dic-2026): retiros de las cuentas (lo que se saca y se reporta). Metadata sin montos.
+  "elegancia.retiro_registrado",
+  "elegancia.retiro_anulado",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

@@ -30,6 +30,7 @@ import {
 } from "@/lib/elegancia/finanzas";
 import { cobrosDelRango, enlacesDeCapturas, leerCobros, leerGastos } from "@/lib/elegancia/cobros-servidor";
 import { filasDeGastos, type RubroDeGasto } from "@/lib/elegancia/gastos-rubros";
+import type { Retiro } from "@/lib/elegancia/retiros";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -65,7 +66,8 @@ export default async function FinanzasPage({ searchParams }: { searchParams: Pro
   const lim = limitesUtc(rango);
   const filtroMetodo: Metodo | null = esMetodo(sp.metodo) ? sp.metodo : null;
   // Con un filtro de cuenta en el enlace viejo se abre directo la lista por clienta.
-  const vista: VistaDeVentas = sp.vista === "clientas" || (!sp.vista && filtroMetodo) ? "clientas" : "resumen";
+  const vista: VistaDeVentas =
+    sp.vista === "retirado" ? "retirado" : sp.vista === "clientas" || (!sp.vista && filtroMetodo) ? "clientas" : "resumen";
 
   const supabase = await createClient();
   const admin = createAdminClient();
@@ -107,6 +109,16 @@ export default async function FinanzasPage({ searchParams }: { searchParams: Pro
         : v.vale_cents - v.cobrado_cents >= SALDO_MINIMO_USD_CENTS,
     );
 
+  const { data: retiros } =
+    tab === "ventas" && vista === "retirado"
+      ? await admin
+          .from("elegancia_retiros")
+          .select("id, metodo, monto_cents, moneda, retirado_at, nota, anulado")
+          .eq("organization_id", org.orgId)
+          .order("retirado_at", { ascending: false })
+          .limit(1000)
+      : { data: [] };
+
   const capturas = tab === "ventas" ? await enlacesDeCapturas(admin, org.orgId, todos.map((c) => c.captura_id ?? "")) : {};
 
   const base = { rango: sp.rango, desde: sp.desde, hasta: sp.hasta, metodo: sp.metodo, vista: sp.vista };
@@ -143,7 +155,7 @@ export default async function FinanzasPage({ searchParams }: { searchParams: Pro
 
       {error && <p className="text-sm text-error">No se pudieron leer los cobros: {error}</p>}
 
-      {tab === "ventas" && <Ventas cobros={enRango} meses={meses} filtro={filtroMetodo} enlace={enlace} capturas={capturas} pendientes={pendientes} vista={vista} />}
+      {tab === "ventas" && <Ventas cobros={enRango} meses={meses} filtro={filtroMetodo} enlace={enlace} capturas={capturas} pendientes={pendientes} vista={vista} historia={todos} retiros={(retiros ?? []) as Retiro[]} />}
       {tab === "gastos" && <Gastos orgId={org.orgId} admin={admin} rango={rango} meses={meses} />}
       {tab === "resumen" && (
         <Resumen orgId={org.orgId} admin={admin} supabase={supabase} rango={rango} meses={meses} enRango={enRango} todos={todos} />

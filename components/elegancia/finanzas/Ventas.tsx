@@ -7,6 +7,7 @@ import Link from "next/link";
 
 import { Card } from "@/components/ui/card";
 import { CorregirCobro } from "@/components/elegancia/finanzas/CorregirCobro";
+import { Retirado } from "@/components/elegancia/finanzas/Retirado";
 import { VerComprobante } from "@/components/elegancia/finanzas/VerComprobante";
 import { dinero, EVENTOS_ORDEN, nombreDelMes } from "@/lib/elegancia/datos";
 import {
@@ -22,11 +23,12 @@ import {
   type Cobro,
   type Metodo,
 } from "@/lib/elegancia/finanzas";
+import type { Retiro } from "@/lib/elegancia/retiros";
 
 export type ParamsDeFinanzas = { tab?: string; rango?: string; desde?: string; hasta?: string; metodo?: string; vista?: string };
 
 /** Dentro de Ventas (14-dic, pedido de Jay): «Resumen» (bruto, comisión, neto, por método de cobro y por cobrar) y «Por clienta» (la lista de pagos). */
-export type VistaDeVentas = "resumen" | "clientas";
+export type VistaDeVentas = "resumen" | "clientas" | "retirado";
 type Params = ParamsDeFinanzas;
 
 export function usd(c: number) {
@@ -110,8 +112,13 @@ export function Ventas({
   capturas,
   pendientes = [],
   vista = "resumen",
+  historia = [],
+  retiros = [],
 }: {
   vista?: VistaDeVentas;
+  /** Todos los cobros (sin el filtro de fechas): para lo que falta reportar. */
+  historia?: Cobro[];
+  retiros?: Retiro[];
   cobros: Cobro[];
   meses: string[];
   filtro: Metodo | null;
@@ -144,6 +151,7 @@ export function Ventas({
           [
             ["resumen", "Resumen"],
             ["clientas", "Por clienta"],
+            ["retirado", "Retirado"],
           ] as Array<[VistaDeVentas, string]>
         ).map(([v, txt]) => (
           <Link
@@ -156,6 +164,8 @@ export function Ventas({
           </Link>
         ))}
       </nav>
+
+      {vista === "retirado" && <Retirado cobros={historia} retiros={retiros} />}
 
       {vista === "resumen" && (
         <>
