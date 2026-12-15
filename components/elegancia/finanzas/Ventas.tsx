@@ -170,7 +170,9 @@ export function Ventas({
               <thead>
                 <tr className="text-left text-[11px] font-semibold text-text-subtle">
                   <th className="px-3 py-2.5 font-semibold">Método de pago</th>
-                  <th className="py-2.5 pr-3 text-right font-semibold">Monto</th>
+                  <th className="py-2.5 pr-3 text-right font-semibold">Bruto</th>
+                  <th className="py-2.5 pr-3 text-right font-semibold">Comisión</th>
+                  <th className="py-2.5 pr-3 text-right font-semibold">Neto</th>
                 </tr>
               </thead>
               <tbody>
@@ -187,14 +189,9 @@ export function Ventas({
                           {METODOS[m].nombre} · {t.ventas} {t.ventas === 1 ? "pago" : "pagos"}
                         </div>
                       </td>
-                      <td className="whitespace-nowrap py-3 pr-3 text-right">
-                        <span className="font-semibold">{usd(t.bruto)}</span>
-                        {t.comision > 0 && (
-                          <div className="text-xs text-text-muted">
-                            −{usd(t.comision)} comisión · neto {usd(t.neto)}
-                          </div>
-                        )}
-                      </td>
+                      <td className="whitespace-nowrap py-3 pr-3 text-right">{usd(t.bruto)}</td>
+                      <td className="whitespace-nowrap py-3 pr-3 text-right text-text-muted">{t.comision > 0 ? `−${usd(t.comision)}` : usd(0)}</td>
+                      <td className="whitespace-nowrap py-3 pr-3 text-right font-semibold">{usd(t.neto)}</td>
                     </tr>
                   );
                 })}
@@ -202,7 +199,9 @@ export function Ventas({
               <tfoot>
                 <tr className="border-t-2 border-border font-semibold">
                   <td className="px-3 py-3">Total</td>
-                  <td className="py-3 pr-3 text-right">{usd(todo.bruto)}</td>
+                  <td className="whitespace-nowrap py-3 pr-3 text-right">{usd(todo.bruto)}</td>
+                  <td className="whitespace-nowrap py-3 pr-3 text-right">{todo.comision > 0 ? `−${usd(todo.comision)}` : usd(0)}</td>
+                  <td className="whitespace-nowrap py-3 pr-3 text-right">{usd(todo.neto)}</td>
                 </tr>
               </tfoot>
             </table>
