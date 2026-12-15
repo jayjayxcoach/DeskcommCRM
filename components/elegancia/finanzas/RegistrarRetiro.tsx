@@ -141,3 +141,36 @@ export function AnularRetiro({ id }: { id: string }) {
     </>
   );
 }
+
+/** Adjuntar (o cambiar) el comprobante de la transferencia de un retiro ya anotado. */
+export function AdjuntarComprobante({ id, tiene }: { id: string; tiene: boolean }) {
+  const router = useRouter();
+  const [pendiente, empezar] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <label className={`cursor-pointer text-[11px] font-semibold ${tiene ? "text-text-muted" : "text-accent"} ${pendiente ? "opacity-50" : ""}`}>
+      {pendiente ? "Subiendo…" : tiene ? "Cambiar comprobante" : "Adjuntar comprobante"}
+      <input
+        type="file"
+        accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf"
+        className="sr-only"
+        disabled={pendiente}
+        onChange={(ev) => {
+          const archivo = ev.currentTarget.files?.[0];
+          ev.currentTarget.value = "";
+          if (!archivo) return;
+          if (archivo.size > 10 * 1024 * 1024) return setError("Pesa más de 10 MB");
+          const envio = new FormData();
+          envio.set("comprobante", archivo);
+          empezar(async () => {
+            setError(null);
+            const e = await pedir(`/api/v1/elegancia/retiros/${id}/comprobante`, { method: "POST", body: envio });
+            if (e) setError(e);
+            else router.refresh();
+          });
+        }}
+      />
+      {error && <span className="ml-1 font-normal text-error">{error}</span>}
+    </label>
+  );
+}

@@ -18,20 +18,11 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { mfaEmDivida } from "@/lib/auth/server";
 import { CUENTAS_DE_RETIRO, MONEDA_DE_CUENTA } from "@/lib/elegancia/retiros";
+import { borrarComprobante, problemaDelComprobante, subirComprobante } from "@/lib/elegancia/retiros-servidor";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
-
-const MAX_BYTES = 10 * 1024 * 1024;
-const EXTENSION: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-  "image/heic": "heic",
-  "image/heif": "heif",
-  "application/pdf": "pdf",
-};
 
 const camposSchema = z.object({
   metodo: z.enum(CUENTAS_DE_RETIRO as [string, ...string[]]),
@@ -62,20 +53,13 @@ export async function POST(req: NextRequest): Promise<Response> {
     return fail("validation_failed", "Revisa los datos del retiro", 400, { requestId, details: campos.error.flatten() });
   }
   const archivo = form.get("comprobante");
-  if (!(archivo instanceof File) || archivo.size === 0) {
-    return fail("validation_failed", "Adjunta el comprobante de la transferencia", 400, { requestId });
-  }
-  const ext = EXTENSION[archivo.type];
-  if (!ext) return fail("validation_failed", "El comprobante debe ser una foto o un PDF", 400, { requestId });
-  if (archivo.size > MAX_BYTES) return fail("validation_failed", "El comprobante pesa más de 10 MB", 400, { requestId });
+  const problema = problemaDelComprobante(archivo);
+  if (problema) return fail("validation_failed", problema, 400, { requestId });
 
   const c = campos.data;
   const admin = createAdminClient();
-  const ruta = `${auth.org.orgId}/retiros/${randomUUID()}.${ext}`;
-  const { error: errSubir } = await admin.storage
-    .from("whatsapp-media")
-    .upload(ruta, Buffer.from(await archivo.arrayBuffer()), { contentType: archivo.type, upsert: false });
-  if (errSubir) return fail("internal_error", "No se pudo guardar el comprobante", 500, { requestId });
+  const ruta = await subirComprobante(admin, auth.org.orgId, archivo as File);
+  if (!ruta) return fail("internal_error", "No se pudo guardar el comprobante", 500, { requestId });
 
   const { data, error } = await admin
     .from("elegancia_retiros")
@@ -93,7 +77,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     .select("id, metodo, monto_cents, moneda, retirado_at")
     .single();
   if (error || !data) {
-    await admin.storage.from("whatsapp-media").remove([ruta]);
+    await borrarComprobante(admin, ruta);
     return fail("internal_error", "No se pudo guardar el retiro", 500, { requestId });
   }
 

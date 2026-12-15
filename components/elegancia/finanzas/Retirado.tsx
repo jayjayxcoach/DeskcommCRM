@@ -4,7 +4,7 @@
  * el filtro de fechas: lo que no se reportó en noviembre sigue faltando. Sin lecturas.
  */
 import { Card } from "@/components/ui/card";
-import { AnularRetiro, RegistrarRetiro } from "@/components/elegancia/finanzas/RegistrarRetiro";
+import { AdjuntarComprobante, AnularRetiro, RegistrarRetiro } from "@/components/elegancia/finanzas/RegistrarRetiro";
 import { VerComprobante } from "@/components/elegancia/finanzas/VerComprobante";
 import { dinero } from "@/lib/elegancia/datos";
 import { METODOS, type Cobro } from "@/lib/elegancia/finanzas";
@@ -91,13 +91,17 @@ export function Retirado({ cobros, retiros, comprobantes = {} }: { cobros: Cobro
                   </td>
                   <td className="whitespace-nowrap py-2 text-right">
                     <span className="font-semibold">{plata(r.monto_cents, r.moneda)}</span>
-                    <div className="mt-1 flex items-center justify-end gap-2">
+                    {!r.comprobante_path && <div className="text-[11px] font-semibold text-error">Falta el comprobante</div>}
+                    <div className="mt-1 flex flex-wrap items-center justify-end gap-2">
                       <AnularRetiro id={r.id} />
-                      <VerComprobante
-                        url={r.comprobante_path ? (comprobantes[r.comprobante_path] ?? null) : null}
-                        titulo={`Retiro ${METODOS[r.metodo].titular.split(" · ")[0]} · ${plata(r.monto_cents, r.moneda)}`}
-                        pdf={r.comprobante_path?.endsWith(".pdf") ?? false}
-                      />
+                      <AdjuntarComprobante id={r.id} tiene={Boolean(r.comprobante_path)} />
+                      {r.comprobante_path && (
+                        <VerComprobante
+                          url={comprobantes[r.comprobante_path] ?? null}
+                          titulo={`Retiro ${METODOS[r.metodo].titular.split(" · ")[0]} · ${plata(r.monto_cents, r.moneda)}`}
+                          pdf={r.comprobante_path.endsWith(".pdf")}
+                        />
+                      )}
                     </div>
                   </td>
                 </tr>

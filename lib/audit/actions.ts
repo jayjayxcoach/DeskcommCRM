@@ -1715,6 +1715,7 @@ export const AUDIT_ACTIONS = [
   // Elegancia (14-dic-2026): retiros de las cuentas (lo que se saca y se reporta). Metadata sin montos.
   "elegancia.retiro_registrado",
   "elegancia.retiro_anulado",
+  "elegancia.retiro_comprobante",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */
