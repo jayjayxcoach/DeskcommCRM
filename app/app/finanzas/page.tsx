@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { Card } from "@/components/ui/card";
+import { TablaDeGastos } from "@/components/elegancia/finanzas/TablaDeGastos";
 import { Kpi, usd, Ventas, type ParamsDeFinanzas, type VistaDeVentas } from "@/components/elegancia/finanzas/Ventas";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
@@ -28,6 +29,7 @@ import {
   type Rango,
 } from "@/lib/elegancia/finanzas";
 import { cobrosDelRango, enlacesDeCapturas, leerCobros, leerGastos } from "@/lib/elegancia/cobros-servidor";
+import { filasDeGastos, type RubroDeGasto } from "@/lib/elegancia/gastos-rubros";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -193,13 +195,24 @@ type Admin = ReturnType<typeof createAdminClient>;
 
 
 async function Gastos({ admin, orgId, rango, meses }: { admin: Admin; orgId: string; rango: Rango; meses: string[] }) {
-  const g = await leerGastos(admin, orgId, rango, meses);
+  const [g, { data: rubros }] = await Promise.all([
+    leerGastos(admin, orgId, rango, meses),
+    admin
+      .from("elegancia_gastos_rubros")
+      .select("id, nombre, tipo, valor_mensual_cents, graba_iva, tope_mensual_cents, fuente, nota, orden")
+      .eq("organization_id", orgId)
+      .eq("activo", true)
+      .order("orden"),
+  ]);
+  const filas = filasDeGastos((rubros ?? []) as RubroDeGasto[], { meta: g.conectado ? g.meta : null, iaCrm: g.iaTotal }, meses.length);
   const diasOrdenados = Object.entries(g.porDia ?? {}).sort(([a], [b]) => a.localeCompare(b));
   const max = Math.max(1, ...diasOrdenados.map(([, c]) => c));
   const nMeses = meses.length;
 
   return (
-    <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.6fr_1fr]">
+    <>
+      <TablaDeGastos filas={filas} meses={meses.length} />
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.6fr_1fr]">
       <Card className="p-5">
         <h2 className="text-[15px] font-semibold">Publicidad Meta (Facebook e Instagram)</h2>
         <p className="mb-4 text-xs text-text-muted">
@@ -299,6 +312,7 @@ async function Gastos({ admin, orgId, rango, meses }: { admin: Admin; orgId: str
         </table>
       </Card>
     </div>
+    </>
   );
 }
 
