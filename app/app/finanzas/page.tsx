@@ -28,7 +28,7 @@ import {
   type Metodo,
   type Rango,
 } from "@/lib/elegancia/finanzas";
-import { cobrosDelRango, enlacesDeCapturas, leerCobros, leerGastos } from "@/lib/elegancia/cobros-servidor";
+import { cobrosDelRango, enlacesDeCapturas, enlacesDeRetiros, leerCobros, leerGastos } from "@/lib/elegancia/cobros-servidor";
 import { filasDeGastos, type RubroDeGasto } from "@/lib/elegancia/gastos-rubros";
 import type { Retiro } from "@/lib/elegancia/retiros";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -113,11 +113,12 @@ export default async function FinanzasPage({ searchParams }: { searchParams: Pro
     tab === "ventas" && vista === "retirado"
       ? await admin
           .from("elegancia_retiros")
-          .select("id, metodo, monto_cents, moneda, retirado_at, nota, anulado")
+          .select("id, metodo, monto_cents, moneda, retirado_at, nota, anulado, destino, comprobante_path")
           .eq("organization_id", org.orgId)
           .order("retirado_at", { ascending: false })
           .limit(1000)
       : { data: [] };
+  const comprobantesDeRetiros = await enlacesDeRetiros(admin, org.orgId, (retiros ?? []) as Retiro[]);
 
   const capturas = tab === "ventas" ? await enlacesDeCapturas(admin, org.orgId, todos.map((c) => c.captura_id ?? "")) : {};
 
@@ -155,7 +156,7 @@ export default async function FinanzasPage({ searchParams }: { searchParams: Pro
 
       {error && <p className="text-sm text-error">No se pudieron leer los cobros: {error}</p>}
 
-      {tab === "ventas" && <Ventas cobros={enRango} meses={meses} filtro={filtroMetodo} enlace={enlace} capturas={capturas} pendientes={pendientes} vista={vista} historia={todos} retiros={(retiros ?? []) as Retiro[]} />}
+      {tab === "ventas" && <Ventas cobros={enRango} meses={meses} filtro={filtroMetodo} enlace={enlace} capturas={capturas} pendientes={pendientes} vista={vista} historia={todos} retiros={(retiros ?? []) as Retiro[]} comprobantesDeRetiros={comprobantesDeRetiros} />}
       {tab === "gastos" && <Gastos orgId={org.orgId} admin={admin} rango={rango} meses={meses} />}
       {tab === "resumen" && (
         <Resumen orgId={org.orgId} admin={admin} supabase={supabase} rango={rango} meses={meses} enRango={enRango} todos={todos} />

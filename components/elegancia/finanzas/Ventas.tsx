@@ -114,11 +114,14 @@ export function Ventas({
   vista = "resumen",
   historia = [],
   retiros = [],
+  comprobantesDeRetiros = {},
 }: {
   vista?: VistaDeVentas;
   /** Todos los cobros (sin el filtro de fechas): para lo que falta reportar. */
   historia?: Cobro[];
   retiros?: Retiro[];
+  /** ruta del comprobante de un retiro → enlace firmado */
+  comprobantesDeRetiros?: Record<string, string>;
   cobros: Cobro[];
   meses: string[];
   filtro: Metodo | null;
@@ -165,7 +168,7 @@ export function Ventas({
         ))}
       </nav>
 
-      {vista === "retirado" && <Retirado cobros={historia} retiros={retiros} />}
+      {vista === "retirado" && <Retirado cobros={historia} retiros={retiros} comprobantes={comprobantesDeRetiros} />}
 
       {vista === "resumen" && (
         <>

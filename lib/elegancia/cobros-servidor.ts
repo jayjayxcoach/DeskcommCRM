@@ -127,3 +127,21 @@ export async function enlacesDeCapturas(admin: SupabaseClient, orgId: string, id
   }
   return out;
 }
+
+/**
+ * Enlaces firmados (1 h) a los comprobantes de los retiros (Elegancia, 14-dic-2026). Solo rutas
+ * de ESTA organización (`<organización>/retiros/…`): la ruta viene de la base, pero se vuelve a
+ * mirar el prefijo antes de firmar.
+ */
+export async function enlacesDeRetiros(
+  admin: SupabaseClient,
+  orgId: string,
+  retiros: Array<{ comprobante_path?: string | null }>,
+): Promise<Record<string, string>> {
+  const rutas = [...new Set(retiros.map((r) => r.comprobante_path ?? "").filter((p) => p.startsWith(`${orgId}/retiros/`)))];
+  if (rutas.length === 0) return {};
+  const { data } = await admin.storage.from("whatsapp-media").createSignedUrls(rutas, 3600);
+  const out: Record<string, string> = {};
+  for (const f of data ?? []) if (f.path && f.signedUrl) out[f.path] = f.signedUrl;
+  return out;
+}

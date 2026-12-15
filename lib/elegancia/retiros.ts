@@ -31,6 +31,10 @@ export interface Retiro {
   retirado_at: string;
   nota: string | null;
   anulado: boolean;
+  /** A dónde se transfirió (por defecto, la cuenta del jefe). */
+  destino?: string | null;
+  /** Ruta del comprobante en el Storage (`<organización>/retiros/…`). */
+  comprobante_path?: string | null;
 }
 
 export interface CuentaPorReportar {

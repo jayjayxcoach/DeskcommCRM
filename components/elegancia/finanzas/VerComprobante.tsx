@@ -8,7 +8,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 
-export function VerComprobante({ url, titulo }: { url: string | null; titulo: string }) {
+export function VerComprobante({ url, titulo, pdf = false }: { url: string | null; titulo: string; pdf?: boolean }) {
   const [abierto, setAbierto] = useState(false);
   const dialogo = useRef<HTMLDialogElement>(null);
 
@@ -50,7 +50,8 @@ export function VerComprobante({ url, titulo }: { url: string | null; titulo: st
             Cerrar
           </button>
         </div>
-        {abierto && (
+        {abierto && pdf && <iframe src={url} title={`Comprobante de ${titulo}`} className="block h-[70dvh] w-full" />}
+        {abierto && !pdf && (
           // eslint-disable-next-line @next/next/no-img-element -- enlace firmado del Storage; next/image no aplica
           <img src={url} alt={`Captura del pago de ${titulo}`} className="block max-h-[78dvh] w-full object-contain" />
         )}

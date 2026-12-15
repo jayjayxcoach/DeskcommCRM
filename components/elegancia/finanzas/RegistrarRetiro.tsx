@@ -2,7 +2,8 @@
 
 /**
  * Anotar un retiro (Elegancia, 14-dic-2026): de qué cuenta se sacó la plata, cuánto (en la moneda
- * de la cuenta), qué día y una nota. Y el botón para anular uno mal anotado. Guarda por
+ * de la cuenta), qué día, a dónde se transfirió (la cuenta del jefe) con el COMPROBANTE adjunto
+ * (obligatorio) y una nota. Y el botón para anular uno mal anotado. Guarda por
  * `/api/v1/elegancia/retiros` y recarga la pantalla.
  */
 import { useRouter } from "next/navigation";
@@ -25,7 +26,7 @@ function hoyEnEcuador(): string {
 }
 
 async function pedir(url: string, init: RequestInit): Promise<string | null> {
-  const r = await fetch(url, { ...init, headers: { "content-type": "application/json" } });
+  const r = await fetch(url, init);
   if (r.ok) return null;
   const j = (await r.json().catch(() => null)) as { error?: { message?: string } } | null;
   return j?.error?.message ?? "No se pudo guardar";
@@ -55,17 +56,19 @@ export function RegistrarRetiro() {
         const f = new FormData(ev.currentTarget);
         const monto = numero(String(f.get("monto")));
         if (!Number.isFinite(monto) || monto <= 0) return setError(`Escribe cuánto se retiró, en ${moneda}`);
+        const archivo = f.get("comprobante");
+        if (!(archivo instanceof File) || archivo.size === 0) return setError("Adjunta el comprobante de la transferencia");
+        if (archivo.size > 10 * 1024 * 1024) return setError("El comprobante pesa más de 10 MB");
+        const envio = new FormData();
+        envio.set("metodo", cuenta);
+        envio.set("monto_cents", String(Math.round(monto * 100)));
+        envio.set("retirado_at", String(f.get("fecha")));
+        envio.set("destino", String(f.get("destino") || "Cuenta del jefe"));
+        if (f.get("nota")) envio.set("nota", String(f.get("nota")));
+        envio.set("comprobante", archivo);
         empezar(async () => {
           setError(null);
-          const e = await pedir("/api/v1/elegancia/retiros", {
-            method: "POST",
-            body: JSON.stringify({
-              metodo: cuenta,
-              monto_cents: Math.round(monto * 100),
-              retirado_at: String(f.get("fecha")),
-              nota: String(f.get("nota") || "") || null,
-            }),
-          });
+          const e = await pedir("/api/v1/elegancia/retiros", { method: "POST", body: envio });
           if (e) return setError(e);
           setAbierto(false);
           router.refresh();
@@ -90,8 +93,16 @@ export function RegistrarRetiro() {
         Día del retiro
         <input name="fecha" type="date" required defaultValue={hoyEnEcuador()} className="rounded-lg border border-border bg-surface px-2 py-1.5" />
       </label>
+      <label className="flex flex-col gap-1">
+        Transferido a
+        <input name="destino" maxLength={80} required defaultValue="Cuenta del jefe" className="w-40 rounded-lg border border-border bg-surface px-2 py-1.5" />
+      </label>
+      <label className="flex flex-col gap-1">
+        Comprobante de la transferencia (foto o PDF)
+        <input name="comprobante" type="file" required accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf" className="max-w-64 text-[11px]" />
+      </label>
       <label className="flex min-w-40 flex-1 flex-col gap-1">
-        Nota (quién retiró, a quién se reportó)
+        Nota (quién retiró)
         <input name="nota" maxLength={300} className="rounded-lg border border-border bg-surface px-2 py-1.5" />
       </label>
       <button type="submit" disabled={pendiente} className="rounded-full bg-accent px-3 py-1.5 font-semibold text-accent-foreground disabled:opacity-50">

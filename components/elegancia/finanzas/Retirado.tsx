@@ -5,6 +5,7 @@
  */
 import { Card } from "@/components/ui/card";
 import { AnularRetiro, RegistrarRetiro } from "@/components/elegancia/finanzas/RegistrarRetiro";
+import { VerComprobante } from "@/components/elegancia/finanzas/VerComprobante";
 import { dinero } from "@/lib/elegancia/datos";
 import { METODOS, type Cobro } from "@/lib/elegancia/finanzas";
 import { cuentasPorReportar, type Retiro } from "@/lib/elegancia/retiros";
@@ -15,7 +16,7 @@ function plata(cents: number, moneda: string): string {
 
 const DIA = new Intl.DateTimeFormat("es-EC", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" });
 
-export function Retirado({ cobros, retiros }: { cobros: Cobro[]; retiros: Retiro[] }) {
+export function Retirado({ cobros, retiros, comprobantes = {} }: { cobros: Cobro[]; retiros: Retiro[]; comprobantes?: Record<string, string> }) {
   const filas = cuentasPorReportar(cobros, retiros);
   const vivos = retiros.filter((r) => !r.anulado).sort((a, b) => b.retirado_at.localeCompare(a.retirado_at));
 
@@ -66,7 +67,7 @@ export function Retirado({ cobros, retiros }: { cobros: Cobro[]; retiros: Retiro
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-[15px] font-semibold">Retiros anotados</h2>
-            <p className="text-xs text-text-muted">Cada vez que se saca plata de una cuenta y se reporta, se anota aquí.</p>
+            <p className="text-xs text-text-muted">Cada vez que se saca plata de una cuenta y se transfiere al jefe, se anota aquí con el comprobante de la transferencia.</p>
           </div>
           <RegistrarRetiro />
         </div>
@@ -82,13 +83,21 @@ export function Retirado({ cobros, retiros }: { cobros: Cobro[]; retiros: Retiro
                       <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: METODOS[r.metodo].color }} />
                       {METODOS[r.metodo].titular.split(" · ")[0]}
                     </span>
-                    <div className="text-xs text-text-muted first-letter:uppercase">{DIA.format(new Date(`${r.retirado_at}T12:00:00Z`))}</div>
+                    <div className="text-xs text-text-muted first-letter:uppercase">
+                      {DIA.format(new Date(`${r.retirado_at}T12:00:00Z`))}
+                      {r.destino ? ` · a ${r.destino}` : ""}
+                    </div>
                     {r.nota && <div className="text-[11px] text-text-subtle">{r.nota}</div>}
                   </td>
                   <td className="whitespace-nowrap py-2 text-right">
                     <span className="font-semibold">{plata(r.monto_cents, r.moneda)}</span>
-                    <div>
+                    <div className="mt-1 flex items-center justify-end gap-2">
                       <AnularRetiro id={r.id} />
+                      <VerComprobante
+                        url={r.comprobante_path ? (comprobantes[r.comprobante_path] ?? null) : null}
+                        titulo={`Retiro ${METODOS[r.metodo].titular.split(" · ")[0]} · ${plata(r.monto_cents, r.moneda)}`}
+                        pdf={r.comprobante_path?.endsWith(".pdf") ?? false}
+                      />
                     </div>
                   </td>
                 </tr>
