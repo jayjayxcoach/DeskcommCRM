@@ -62,6 +62,7 @@ const CUENTA_CORTA: Record<Metodo, string> = {
   transferencia_ec: "Santiago",
   nequi: "Nequi April",
   payphone: "PayPhone",
+  whop: "Whop",
   paypal: "PayPal",
   sin_dato: "Sin cuenta",
 };
@@ -142,9 +143,9 @@ export function Ventas({
   const sinCaptura = pendientes.filter((p) => p.cobrado_cents === 0);
   const saldos = pendientes.filter((p) => p.cobrado_cents > 0);
   const todo = totales(cobros);
-  // Las tres cuentas de siempre salen aunque estén en 0; PayPal o «sin cuenta» solo si hubo pagos.
+  // Las cuatro cuentas de siempre salen aunque estén en 0; PayPal o «sin cuenta» solo si hubo pagos.
   const metodosDelResumen = ORDEN_METODOS.filter(
-    (m) => m === "transferencia_ec" || m === "nequi" || m === "payphone" || cobros.some((c) => c.metodo === m && cuenta(c.estado)),
+    (m) => m === "transferencia_ec" || m === "nequi" || m === "payphone" || m === "whop" || cobros.some((c) => c.metodo === m && cuenta(c.estado)),
   );
 
   return (
@@ -174,7 +175,7 @@ export function Ventas({
         <>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Kpi titulo="Entró (bruto)" valor={usd(todo.bruto)} detalle={`${todo.ventas} ${todo.ventas === 1 ? "pago" : "pagos"} con comprobante`} />
-            <Kpi titulo="Comisiones" valor={`−${usd(todo.comision)}`} detalle="PayPhone se queda el 5,76 % de cada pago" />
+            <Kpi titulo="Comisiones" valor={`−${usd(todo.comision)}`} detalle="PayPhone se queda el 5,76 %; Whop, cerca del 3,6 % + 0,30 USD" />
             <Kpi titulo="Neto" valor={usd(todo.neto)} tono="bien" detalle="Lo que queda en las cuentas" />
           </div>
 
@@ -273,7 +274,7 @@ export function Ventas({
       {vista === "clientas" && (revisar.length > 0 || sinCaptura.length > 0) && (
         <Card className="p-4">
           <h2 className="text-[15px] font-semibold">Para revisar</h2>
-          <p className="mb-2 text-xs text-text-muted">Nada de esto suma al total hasta que se aclare.</p>
+          <p className="mb-2 text-xs text-text-muted">Nada de esto suma al total hasta que se aclare, menos «Falta un dato»: ese dinero ya entró.</p>
           <table className="w-full text-sm">
             <tbody>
               {revisar.map((c) => (

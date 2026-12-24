@@ -1,7 +1,7 @@
 /**
  * POST /api/v1/elegancia/retiros — anotar un retiro de una cuenta (Elegancia de Amor, 14-dic-2026).
  *
- * Cada vez que alguien saca plata de una cuenta (Nequi, Santiago, PayPhone) y la transfiere al
+ * Cada vez que alguien saca plata de una cuenta (Nequi, Santiago, PayPhone, Whop) y la transfiere al
  * jefe, se anota CON el comprobante de esa transferencia (obligatorio: «para que no haya
  * problemas»), para que Finanzas diga cuánto falta reportar. Llega como multipart/form-data:
  * metodo, monto_cents, retirado_at, nota, destino y `comprobante` (imagen o PDF, hasta 10 MB).

@@ -12,7 +12,7 @@ import { useState, useTransition } from "react";
 import { METODOS } from "@/lib/elegancia/finanzas";
 import { MONEDA_DE_CUENTA, type CuentaDeRetiro } from "@/lib/elegancia/retiros";
 
-const CUENTAS: CuentaDeRetiro[] = ["nequi", "transferencia_ec", "payphone"];
+const CUENTAS: CuentaDeRetiro[] = ["nequi", "transferencia_ec", "payphone", "whop"];
 
 /** «400.000» → 400000 · «49,50» → 49.5 · «49.5» → 49.5 (punto de miles solo si va en grupos de 3). */
 function numero(t: string): number {

@@ -29,7 +29,7 @@ const cuerpoSchema = z
   .object({
     estado: z.enum(["ok", "revisar", "por_confirmar", "posible_duplicado", "anulado"]).optional(),
     motivo: z.string().trim().max(300).nullable().optional(),
-    metodo: z.enum(["payphone", "nequi", "transferencia_ec", "paypal", "sin_dato"]).optional(),
+    metodo: z.enum(["payphone", "whop", "nequi", "transferencia_ec", "paypal", "sin_dato"]).optional(),
     usd_cents: z.number().int().min(0).max(10_000_000).optional(),
     monto_cents: z.number().int().min(0).max(100_000_000_000).optional(),
     moneda: z.string().regex(/^[A-Z]{3}$/).optional(),

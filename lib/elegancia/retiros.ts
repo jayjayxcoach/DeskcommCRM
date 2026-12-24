@@ -8,13 +8,14 @@
 import { cuenta, ORDEN_METODOS, type Cobro, type Metodo } from "@/lib/elegancia/finanzas";
 
 export type CuentaDeRetiro = Exclude<Metodo, "sin_dato">;
-export const CUENTAS_DE_RETIRO: CuentaDeRetiro[] = ["transferencia_ec", "nequi", "payphone", "paypal"];
+export const CUENTAS_DE_RETIRO: CuentaDeRetiro[] = ["transferencia_ec", "nequi", "payphone", "whop", "paypal"];
 
 /** La moneda en que se lleva cada cuenta. */
 export const MONEDA_DE_CUENTA: Record<CuentaDeRetiro, string> = {
   transferencia_ec: "USD",
   nequi: "COP",
   payphone: "USD",
+  whop: "USD",
   paypal: "USD",
 };
 
@@ -55,7 +56,7 @@ export function netoEnSuMoneda(c: Cobro): number {
 }
 
 /**
- * Una fila por cuenta (y moneda) con plata o retiros. Las tres cuentas de siempre salen aunque
+ * Una fila por cuenta (y moneda) con plata o retiros. Las cuatro cuentas de siempre salen aunque
  * estén en 0, para que se vea que no falta nada.
  */
 export function cuentasPorReportar(cobros: Cobro[], retiros: Retiro[]): CuentaPorReportar[] {
@@ -69,7 +70,7 @@ export function cuentasPorReportar(cobros: Cobro[], retiros: Retiro[]): CuentaPo
     }
     return f;
   };
-  for (const m of ["transferencia_ec", "nequi", "payphone"] as CuentaDeRetiro[]) fila(m, MONEDA_DE_CUENTA[m]);
+  for (const m of ["transferencia_ec", "nequi", "payphone", "whop"] as CuentaDeRetiro[]) fila(m, MONEDA_DE_CUENTA[m]);
   for (const c of cobros) {
     if (!cuenta(c.estado) || !esCuentaDeRetiro(c.metodo)) continue;
     const f = fila(c.metodo, c.moneda);

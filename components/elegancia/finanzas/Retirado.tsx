@@ -26,7 +26,7 @@ export function Retirado({ cobros, retiros, comprobantes = {} }: { cobros: Cobro
         <div className="px-3 pb-1 pt-3">
           <h2 className="text-[15px] font-semibold">Falta reportar</h2>
           <p className="text-xs text-text-muted">
-            Lo que entró a cada cuenta (ya sin la comisión de PayPhone) menos lo que se retiró y se reportó. Cuenta toda la historia, sin importar las
+            Lo que entró a cada cuenta (ya sin la comisión de PayPhone o de Whop) menos lo que se retiró y se reportó. Cuenta toda la historia, sin importar las
             fechas de arriba. Nequi va en pesos.
           </p>
         </div>

@@ -55,6 +55,13 @@ describe("finanzas · cobros reales", () => {
     expect(comisionDe("transferencia_ec", 8900)).toBe(0);
   });
 
+  it("comisión Whop: estimado 0,30 + 3,61 % (2,43 en 59, el primer pago real), sin pasar del monto", () => {
+    expect(comisionDe("whop", 5900)).toBe(243);
+    expect(comisionDe("whop", 1000)).toBe(66);
+    expect(comisionDe("whop", 0)).toBe(0);
+    expect(comisionDe("whop", 10)).toBe(10);
+  });
+
   it("neto = bruto − comisiones, y se parte por cuenta", () => {
     const cs = [cobro({ metodo: "payphone", comision_cents: 282 }), cobro({ id: "2", metodo: "transferencia_ec", usd_cents: 8900 })];
     expect(totales(cs)).toMatchObject({ bruto: 13800, comision: 282, neto: 13518 });

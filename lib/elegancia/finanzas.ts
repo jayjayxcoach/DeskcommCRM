@@ -8,7 +8,7 @@
  * Todo aquí es puro (sin base) para poder probarlo.
  */
 
-export type Metodo = "payphone" | "nequi" | "transferencia_ec" | "paypal" | "sin_dato";
+export type Metodo = "payphone" | "whop" | "nequi" | "transferencia_ec" | "paypal" | "sin_dato";
 /** por_confirmar: llegó la captura pero el pago aún no se aprueba (el negocio no está en Pagado): no suma. */
 export type EstadoCobro = "ok" | "revisar" | "por_confirmar" | "posible_duplicado" | "anulado";
 
@@ -17,18 +17,26 @@ export const METODOS: Record<Metodo, { nombre: string; titular: string; color: s
   transferencia_ec: { nombre: "Transferencia Ecuador", titular: "Santiago · Banco Guayaquil", color: "#3d8fdb" },
   nequi: { nombre: "Nequi Colombia", titular: "April Grueso · Nequi", color: "#d24f84" },
   payphone: { nombre: "Tarjeta por PayPhone", titular: "Cuenta PayPhone Business", color: "#7d6ee6" },
+  whop: { nombre: "Tarjeta por Whop", titular: "Cuenta Whop · Invitaciones de Amor", color: "#e8743b" },
   paypal: { nombre: "PayPal", titular: "Cuenta PayPal", color: "#2e9e8f" },
   sin_dato: { nombre: "Sin método", titular: "Falta saber a qué cuenta llegó", color: "#8e948f" },
 };
-export const ORDEN_METODOS: Metodo[] = ["transferencia_ec", "nequi", "payphone", "paypal", "sin_dato"];
+export const ORDEN_METODOS: Metodo[] = ["transferencia_ec", "nequi", "payphone", "whop", "paypal", "sin_dato"];
 
 export function esMetodo(x: unknown): x is Metodo {
   return typeof x === "string" && x in METODOS;
 }
 
-/** Comisión de la plataforma: PayPhone 2,82 USD en 49 → 5,755 % en proporción; el resto llega completo. */
+/**
+ * Comisión de la plataforma: PayPhone 2,82 USD en 49 → 5,755 % en proporción. Whop (enlace
+ * internacional): 0,30 USD fijos + 3,61 %, que da los 2,43 en 59 del primer pago real (24-dic); es
+ * solo el ESTIMADO, porque Whop informa la comisión exacta de cada pago por su aviso. El resto
+ * llega completo. Igual que `fn_elegancia_comision` en la base.
+ */
 export function comisionDe(metodo: Metodo, usdCents: number): number {
-  return metodo === "payphone" ? Math.round(usdCents * 0.05755) : 0;
+  if (metodo === "payphone") return Math.round(usdCents * 0.05755);
+  if (metodo === "whop") return usdCents > 0 ? Math.min(usdCents, 30 + Math.round(usdCents * 0.0361)) : 0;
+  return 0;
 }
 
 /** Si el cobro cuenta en las ventas. Un posible duplicado no cuenta hasta que Jay diga que es otro pago. */
